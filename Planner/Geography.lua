@@ -75,6 +75,9 @@ Geography.cityNeighbour = {
     [1657] = 141,  -- Darnassus -> Teldrassil
 }
 
+-- Where a fresh plan assumes the character sets out from.
+Geography.capital = { Horde = 1637, Alliance = 1519 }   -- Orgrimmar, Stormwind
+
 -- Where each race begins. Skyborne (95, 96) start on Zephras Isle (from QuestieDB's zone notes;
 -- unconfirmed in game).
 Geography.startZone = {

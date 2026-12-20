@@ -101,6 +101,13 @@ function Panel.Refresh()
     if frame and frame:IsShown() then render() end
 end
 
+-- Shows the window without replanning, for commands that have just made their own plan.
+function Panel.Show()
+    if not frame then build() end
+    frame:Show()
+    render()
+end
+
 function Panel.Toggle()
     if not frame then build() end
     if frame:IsShown() then

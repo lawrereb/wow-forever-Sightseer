@@ -33,7 +33,7 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 | Setting | Default | Meaning |
 |---|---|---|
 | visits per zone | 1 | 1–3. With 1, a zone is done in one go and anything still too high when you leave is skipped. |
-| variety | 0.5 | 0 always takes the best-scoring zone; 1 wanders more among good options. |
+| variety | 0.5 | 0 always takes the best-scoring zone; 1 wanders more among good options. At 0.5, zones within 4 points of the best are in the running. |
 | dungeons | none | per dungeon: `once` or `farm`. |
 
 ## In game
@@ -45,7 +45,11 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 /sights dungeons                         list dungeons and their mob levels
 /sights dungeon <name> once|farm|off     off when you've got your drops
 /sights skip                             move on from the current zone
+/sights fresh                            new plan from your level and finished quests, setting out from your capital
+/sights reroll                           like fresh, but draws a different route
 ```
+
+Plans never read what's in your quest log; they use your level, finished quests and the character's seed. A normal replan also uses where you're standing and the zone it locked in last time. `fresh` drops both and assumes you set out from Orgrimmar or Stormwind, so alts with near-identical progress in the same spot still spread out. `reroll` changes the seed and plans fresh.
 
 The panel shows the current zone's quests (done, in log, to do), dungeon pickups and detours, then the stops after it. The first zone stays the current stop until it has nothing left, so the tour doesn't flip while you're in it.
 

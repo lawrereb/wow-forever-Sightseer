@@ -89,7 +89,10 @@ function Game.Plan()
     return plan
 end
 
-function Game.Replan()
+-- fresh: plan from level and completed quests only, setting out from the faction capital
+-- instead of where the character stands, and ignoring the zone the last plan locked in, so
+-- alts in the same spot don't get pulled the same way.
+function Game.Replan(fresh)
     if not Game.Catalog() or InCombatLockdown() then return plan end
     local db = charDB()
     local settings = {}
@@ -99,9 +102,10 @@ function Game.Replan()
         level = UnitLevel("player"),
         xp = UnitXP("player"),
         done = completedQuests(),
-        seed = Util.HashString(charKey()),
-        position = Game.CurrentZone(),
-        currentZone = db.currentZone,
+        -- Each reroll gives the character a new seed, so a fresh plan can be redrawn.
+        seed = Util.HashString(charKey() .. "#" .. (db.reroll or 0)),
+        position = fresh and ns.Geography.capital[catalog.character.faction] or Game.CurrentZone(),
+        currentZone = not fresh and db.currentZone or nil,
         settings = settings,
     })
     -- Keep the first zone as the current stop so the tour doesn't flip while you're in it.
@@ -156,6 +160,8 @@ local HELP = {
     "/sights dungeon <name> farm - a run every stop until it's grey for you",
     "/sights dungeon <name> off - stop planning it (e.g. you got your drops)",
     "/sights skip - move on from the current zone",
+    "/sights fresh - new plan from your level and finished quests, setting out from your capital",
+    "/sights reroll - like fresh, but draws a different route",
 }
 
 SLASH_SIGHTSEER1 = "/sightseer"
@@ -195,6 +201,16 @@ SlashCmdList.SIGHTSEER = function(input)
         settings.dungeons[id] = mode ~= "off" and mode or nil
         say(catalog.dungeons[id].name .. ": " .. mode .. ".")
         Game.Replan()
+    elseif command == "fresh" then
+        Game.Replan(true)
+        say("Fresh plan from your level and finished quests.")
+        ns.Panel.Show()
+    elseif command == "reroll" then
+        local db = charDB()
+        db.reroll = (db.reroll or 0) + 1
+        Game.Replan(true)
+        say("Rerolled (draw " .. db.reroll .. ").")
+        ns.Panel.Show()
     elseif command == "skip" then
         charDB().currentZone = nil
         say("Moving on; the next zone is picked fresh.")

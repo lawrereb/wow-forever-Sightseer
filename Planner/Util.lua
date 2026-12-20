@@ -9,8 +9,22 @@ ns.Util = Util
 local MODULUS = 2147483647
 local MULTIPLIER = 16807
 
+-- a * b mod MODULUS without leaving exact double range (every product stays below 2^47).
+local function mulmod(a, b)
+    local high, low = math.floor(b / 65536), b % 65536
+    return ((a * high) % MODULUS * 65536 + a * low) % MODULUS
+end
+
+-- Nonlinear scramble so neighbouring seeds end up unrelated.
+local function mix(x)
+    for round = 1, 4 do
+        x = (mulmod(x, x) + 1013904223 + round) % MODULUS
+    end
+    return x
+end
+
 function Util.NewRNG(seed)
-    local state = math.floor(seed or 1) % MODULUS
+    local state = mix(math.floor(seed or 1) % MODULUS)
     if state <= 0 then state = state + MODULUS - 1 end
     local rng = {}
     function rng.next()

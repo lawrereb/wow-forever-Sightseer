@@ -59,3 +59,8 @@ slash("dungeon nosuchplace farm")
 slash("visits 2")
 slash("")
 print(lastText)
+local before = lastText
+slash("fresh")
+slash("reroll")
+slash("reroll")
+print("fresh/reroll changed the panel:", lastText ~= before)

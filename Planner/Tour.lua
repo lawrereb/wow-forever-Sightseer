@@ -241,11 +241,12 @@ function Tour.Plan(catalog, options)
         -- Only zones close to the best are in the running, so variety never means nonsense.
         local best = -math.huge
         for _, z in ipairs(candidates) do best = math.max(best, scores[z]) end
+        local window = 2 + variety * 4
         local shortlist = {}
         for _, z in ipairs(candidates) do
-            if scores[z] >= best - 3 then shortlist[#shortlist + 1] = z end
+            if scores[z] >= best - window then shortlist[#shortlist + 1] = z end
         end
-        return Util.SoftmaxPick(shortlist, function(z) return scores[z] end, variety * 2, rng)
+        return Util.SoftmaxPick(shortlist, function(z) return scores[z] end, variety * 4, rng)
     end
 
     -- Class quests that have waited two levels become a short detour: at most two zones, all

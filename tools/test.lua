@@ -100,6 +100,22 @@ for id, published in pairs(ns.PublishedLevels) do
     if info then check(info.low == published[1] and info.high == published[2], info.name .. " uses its published range") end
 end
 
+-- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
+local firsts = {}
+local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done
+local sameState = {}
+for id in pairs(done30) do
+    local q = tauren.quests[id]
+    if q and q.level <= 20 then sameState[id] = true end
+end
+local distinct = 0
+for i = 1, 8 do
+    local plan = Tour.Plan(tauren, { level = 22, done = sameState, seed = Util.HashString("Alt" .. i), position = ns.Geography.capital.Horde })
+    local first = plan.stops[1].zone
+    if first and not firsts[first] then firsts[first] = true distinct = distinct + 1 end
+end
+check(distinct >= 3, "eight alts with identical progress start in at least 3 different zones (got " .. distinct .. ")")
+
 -- Starting mid-way keeps the current zone first.
 local mid = Tour.Plan(tauren, { level = 24, seed = 7, currentZone = 331 })
 check(mid.stops[1].zone == 331, "current zone stays first")
