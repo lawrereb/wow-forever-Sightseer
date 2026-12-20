@@ -72,10 +72,12 @@ Need a QuestieDB checkout in `.sources/QuestieDB` (`git clone https://github.com
 ```text
 tools/plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=796:farm [--verbose=1]
 TOOL=test tools/plan.sh      planner checks (every race start, visit limits, determinism, dungeons)
-TOOL=smoke tools/plan.sh     loads the addon in TOC order against stubbed WoW functions
+TOOL=smoke tools/plan.sh     loads the addon against strict fake frames and drives the window and settings page
 TOOL=classq tools/plan.sh    lists a character's class quests and where they send you
 NAME=Elsa RACE=1 CLASS=MAGE FACTION=Alliance WATCH=40 TOOL=debug tools/plan.sh   zone scores at each choice
 ```
+
+The smoke test's fake frames (`tools/fakeui.lua`) have only the methods each widget type and template has in Forever, each checked against the Forever UI source. Calling anything else fails the test with the method's name, as the game would. When the addon needs a new method or template, check it in the Forever source, then add it there. The test reaches controls through `ns.Panel.controls` and `ns.Options.controls`, never by searching text.
 
 ## Known gaps and assumptions
 

@@ -9,6 +9,10 @@ local page, category
 local visitsSlider, varietySlider
 local seedText, prevButton, routeText, routeScroll
 local dungeonRows = {}
+
+-- The page's controls by name, for the offline smoke test. Filled in when the page is built;
+-- controls.dungeons maps each dungeon id to its dropdown.
+Options.controls = { dungeons = {} }
 local replanToken = 0
 local refreshing = false   -- re-initialising sliders fires their change callback; ignore it then
 
@@ -111,6 +115,7 @@ local function buildDungeonRows(parent)
             end
         end)
         dungeonRows[#dungeonRows + 1] = { row = row, dropdown = dropdown }
+        Options.controls.dungeons[id] = dropdown
     end
     parent:SetHeight(#ids * 26 + 10)
 end
@@ -197,6 +202,10 @@ local function build()
     routeText:SetWidth(COLUMN_WIDTH)
     routeText:SetJustifyH("LEFT")
     routeText:SetJustifyV("TOP")
+
+    local c = Options.controls
+    c.page, c.visits, c.variety, c.seed, c.route = page, visitsSlider, varietySlider, seedText, routeText
+    c.previousDraw, c.nextDraw, c.fresh, c.fromHere = prevButton, nextButton, freshButton, hereButton
 
     -- Blizzard calls OnRefresh when the page is shown.
     function page:OnRefresh()

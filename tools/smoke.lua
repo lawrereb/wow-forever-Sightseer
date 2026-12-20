@@ -1,5 +1,7 @@
--- Loads the addon in TOC order against stubbed WoW functions, runs the slash commands and
--- renders the panel. Catches load-order and runtime errors; says nothing about real UI layout.
+-- Loads the addon in TOC order against strict fake WoW frames (tools/fakeui.lua), runs the slash
+-- commands and drives the tour window and settings page through their named controls.
+-- Catches load-order errors, runtime errors and calls to methods Forever lacks; says nothing
+-- about real layout.
 local project = assert(os.getenv("SIGHTSEER_DIR"))
 local client = dofile("emulator/client.lua")
 local metadata = dofile("emulator/metadata.lua")
@@ -7,38 +9,14 @@ client.install({})
 metadata.load("./QuestieDB.toc", "QuestieDB")
 metadata.loadAddon("./QuestieDB.toc", "QuestieDB", ".", "forever")
 
-local lastText
-local frames = {}
-local function fakeFrame()
-    local f = { shown = true, scripts = {}, callbacks = {}, TitleText = { SetText = function() end } }
-    frames[#frames + 1] = f
-    local special = {
-        IsShown = function(t) return t.shown end,
-        Show = function(t) t.shown = true end,
-        Hide = function(t) t.shown = false end,
-        SetScript = function(t, name, fn) t.scripts[name] = fn end,
-        RegisterCallback = function(t, event, fn, owner) t.callbacks[event] = function(...) return fn(owner, ...) end end,
-        SetupMenu = function(t, generator) t.generator = generator end,
-        CreateFontString = function()
-            local fs = fakeFrame()
-            fs.SetText = function(_, text) lastText = text; fs.text = text end
-            fs.GetStringHeight = function() return 100 end
-            return fs
-        end,
-        GetScrollChild = function() return fakeFrame() end,
-    }
-    return setmetatable(f, { __index = function(_, k) return special[k] or function() return nil end end })
-end
-CreateFrame = function() return fakeFrame() end
-UIParent, UISpecialFrames = fakeFrame(), {}
-tinsert = table.insert
-MinimalSliderWithSteppersMixin = { Label = { Right = 2 }, Event = { OnValueChanged = "OnValueChanged" } }
-local openedCategory
-Settings = {
-    RegisterCanvasLayoutCategory = function(frame, name) return { frame = frame, GetID = function() return 99 end }, {} end,
-    RegisterAddOnCategory = function(category) openedCategory = category end,
-    OpenToCategory = function(id) openedCategory.frame.shown = true; openedCategory.frame:OnRefresh() end,
-}
+local FakeUI = dofile(project .. "/tools/fakeui.lua")
+FakeUI.Install()
+local State = FakeUI.State
+
+local chat = {}
+local printed = print
+print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
+
 UnitName = function() return "Shaamon" end
 GetRealmName = function() return "Test" end
 UnitClass = function() return "Warrior", "WARRIOR" end
@@ -53,54 +31,100 @@ C_QuestLog = { GetAllCompletedQuestIDs = function() return {} end, IsOnQuest = f
 C_Timer = { After = function(_, fn) fn() end }
 SlashCmdList = {}
 
+local failures, checks = 0, 0
+local function check(ok, what)
+    checks = checks + 1
+    if not ok then
+        failures = failures + 1
+        printed("FAIL: " .. what)
+    end
+end
+local function said(pattern)
+    for _, line in ipairs(chat) do if line:find(pattern) then return true end end
+    return false
+end
+
 local ns = {}
 for line in io.lines(project .. "/Sightseer.toc") do
     if line:match("%.lua$") then
         assert(loadfile(project .. "/" .. line:gsub("\\", "/")))("Sightseer", ns)
     end
 end
+FakeUI.FireEvent("PLAYER_LOGIN")
 local slash = SlashCmdList.SIGHTSEER
+
+-- Slash commands and the tour window.
 slash("help")
+check(said("/sights options"), "help lists the options command")
 slash("dungeons")
+check(said("Scarlet Monastery: Cathedral"), "dungeon list includes the SM wings")
 slash("dungeon scarlet farm")
 slash("dungeon nosuchplace farm")
+check(said("No dungeon matches"), "unknown dungeon is reported")
 slash("visits 2")
 slash("")
-print(lastText)
-local before = lastText
+local panel = ns.Panel.controls
+check(State(panel.frame).shown, "tour window opens")
+check(State(panel.frame.TitleText).text == "Sightseer", "tour window has its title")
+local panelText = State(panel.text).text or ""
+check(panelText:find("Now:"), "tour window shows the current stop")
+printed(panelText:sub(1, 400))
 slash("fresh")
 slash("reroll")
 slash("reroll")
-print("fresh/reroll changed the panel:", lastText ~= before)
+check(State(panel.text).text ~= panelText, "fresh and reroll change the tour")
 
--- Settings page: log in, open it, move the sliders, flag a dungeon, step through draws.
-for _, f in ipairs(frames) do
-    if f.scripts.OnEvent then f.scripts.OnEvent(f, "PLAYER_LOGIN") end
-end
-assert(openedCategory, "settings category registered")
-slash("options")
-local sliders, dropdowns = {}, {}
-for _, f in ipairs(frames) do
-    if f.callbacks.OnValueChanged then sliders[#sliders + 1] = f end
-    if rawget(f, "generator") then dropdowns[#dropdowns + 1] = f end
-end
-print("sliders:", #sliders, "dungeon dropdowns:", #dropdowns)
-sliders[1].callbacks.OnValueChanged(2)     -- visits per zone
-sliders[2].callbacks.OnValueChanged(0.8)   -- variety
-local radios = {}
-dropdowns[1].generator(dropdowns[1], { CreateRadio = function(_, text, isSelected, setSelected)
-    radios[#radios + 1] = { text = text, isSelected = isSelected, setSelected = setSelected }
-end })
-print("radio choices:", radios[1].text, radios[2].text, radios[3].text, "selected Off:", radios[1].isSelected())
-radios[3].setSelected()
-print("after choosing Farm, Farm selected:", radios[3].isSelected())
+-- Settings page, opened from the tour window's button.
+check(FakeUI.categories[1] and FakeUI.categories[1].registered, "settings page registered")
+FakeUI.Click(panel.settingsButton)
+local c = ns.Options.controls
+check(FakeUI.opened and FakeUI.opened.frame == c.page, "Settings button opens the page")
+
 local settings = SightseerCharDB.settings
-print("saved:", "visits", settings.visitsPerZone, "variety", settings.variety)
-local routes = {}
-for _, f in ipairs(frames) do
-    if type(rawget(f, "text")) == "string" and f.text:find("Ends at level") then routes[#routes + 1] = f end
+check(State(c.visits).value == settings.visitsPerZone, "visits slider shows the saved value")
+FakeUI.MoveSlider(c.visits, 3)
+check(settings.visitsPerZone == 3, "visits slider saves")
+FakeUI.MoveSlider(c.variety, 0.8)
+check(settings.variety == 0.8, "variety slider saves")
+local variety = settings.variety
+ns.Options.Refresh()   -- re-initialising the sliders must not write back stale values
+check(settings.variety == variety and settings.visitsPerZone == 3, "refresh leaves settings alone")
+
+local dungeonCount, catalogCount = 0, 0
+for _ in pairs(c.dungeons) do dungeonCount = dungeonCount + 1 end
+for _ in pairs(ns.Game.Catalog().dungeons) do catalogCount = catalogCount + 1 end
+check(dungeonCount == catalogCount and dungeonCount > 0, "one dropdown per dungeon (" .. dungeonCount .. ")")
+local cathedral
+for id, info in pairs(ns.Game.Catalog().dungeons) do
+    if info.name == "Scarlet Monastery: Cathedral" then cathedral = id end
 end
-local routeBefore = routes[#routes].text
-SlashCmdList.SIGHTSEER("reroll")
-print("route text changed after a new draw:", routes[#routes].text ~= routeBefore)
-print(routes[#routes].text:sub(1, 300))
+local radios = State(c.dungeons[cathedral]).radios
+check(#radios == 3 and radios[1].text == "Off" and radios[2].text == "Once" and radios[3].text == "Farm",
+    "dungeon dropdown offers Off, Once, Farm")
+check(radios[3].isSelected(), "Cathedral shows Farm, set earlier by slash command")
+radios[1].setSelected()
+check(settings.dungeons[cathedral] == nil, "choosing Off clears the flag")
+radios = State(c.dungeons[cathedral]).radios
+radios[2].setSelected()
+check(settings.dungeons[cathedral] == "once", "choosing Once saves")
+
+check((State(c.route).text or ""):find("Ends at level"), "route review lists the tour")
+-- Draw buttons plan fresh (from the capital), so compare draws with draws.
+FakeUI.Click(c.nextDraw)
+local route = State(c.route).text
+local draw = SightseerCharDB.reroll or 0
+check(State(c.seed).text:find("draw " .. draw), "seed line shows the current draw")
+FakeUI.Click(c.nextDraw)
+check((SightseerCharDB.reroll or 0) == draw + 1, "Next draw advances the draw")
+check(State(c.route).text ~= route, "Next draw changes the route review")
+check(State(c.previousDraw).enabled, "Previous draw is enabled after a draw")
+FakeUI.Click(c.previousDraw)
+check(State(c.route).text == route, "Previous draw brings the earlier route back")
+while (SightseerCharDB.reroll or 0) > 0 do FakeUI.Click(c.previousDraw) end
+check(not State(c.previousDraw).enabled, "Previous draw is disabled at draw 0")
+FakeUI.Click(c.fresh)
+FakeUI.Click(c.fromHere)
+check(State(c.route).text:find("Ends at level"), "fresh and from-here plans fill the route review")
+
+printed(string.format("%d smoke checks, %d failures", checks, failures))
+os.exit(failures == 0 and 0 or 1)

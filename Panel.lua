@@ -6,6 +6,9 @@ ns.Panel = Panel
 
 local frame, text
 
+-- The window's parts by name, for the offline smoke test. Filled in when the window is built.
+Panel.controls = {}
+
 local DONE, ACTIVE, TODO = "|cff66cc66done|r", "|cffffd200in log|r", "|cff999999to do|r"
 
 local function questName(id)
@@ -97,6 +100,7 @@ local function build()
     text:SetJustifyH("LEFT")
     text:SetJustifyV("TOP")
     frame:Hide()
+    Panel.controls.frame, Panel.controls.text, Panel.controls.settingsButton = frame, text, options
 end
 
 function Panel.IsShown()
