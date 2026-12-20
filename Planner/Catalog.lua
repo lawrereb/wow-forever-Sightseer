@@ -402,7 +402,24 @@ function Catalog.Build(LibQuestieDB, character)
         local questLevels = {}
         for _, q in ipairs(byDungeon[id] or {}) do questLevels[#questLevels + 1] = q.level end
         table.sort(questLevels)
-        -- Too few mob levels to trust: fall back to the quest levels.
+        local published = ns.PublishedLevels and ns.PublishedLevels[id]
+        -- A published range beats the few creature levels traces caught inside these instances.
+        if published then
+            local low, high = published[1], published[2]
+            dungeonInfo[id] = {
+                id = id,
+                name = name,
+                parentZone = topZone(parentArea),
+                hasQuests = #questLevels > 0,
+                level = math.floor((low + high) / 2),
+                low = low,
+                high = high,
+                best = #questLevels > 0 and Util.Percentile(questLevels, 0.5) or math.floor((low + high) / 2),
+                levelSource = published[3],
+            }
+            return
+        end
+        -- Too few mob levels to trust and nothing published: fall back to the quest levels.
         if #mobs < 2 then mobs = questLevels end
         if #mobs == 0 then return end
         dungeonInfo[id] = {

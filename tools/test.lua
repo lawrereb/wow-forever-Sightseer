@@ -90,6 +90,16 @@ for _, info in pairs(tauren.dungeons) do if info.name == "Scarlet Monastery" the
 check(plainSM == 0, "no undivided Scarlet Monastery entry")
 check(#(dungeonRuns({ [796] = "once" })[796] or {}) == 1, "Graveyard once runs even with no open quest")
 
+-- Forever-only dungeons use their published ranges; raids stay off the list.
+local drowned = tauren.dungeons[16550]
+check(drowned and drowned.low == 35 and drowned.high == 42 and drowned.levelSource ~= nil, "Drowned City uses its published 35-42")
+check(tauren.dungeons[16871] == nil, "The Barrow Deeps (raid) is not a dungeon")
+for id, published in pairs(ns.PublishedLevels) do
+    local info = tauren.dungeons[id]
+    check(info ~= nil, "published dungeon " .. id .. " is listed")
+    if info then check(info.low == published[1] and info.high == published[2], info.name .. " uses its published range") end
+end
+
 -- Starting mid-way keeps the current zone first.
 local mid = Tour.Plan(tauren, { level = 24, seed = 7, currentZone = 331 })
 check(mid.stops[1].zone == 331, "current zone stays first")

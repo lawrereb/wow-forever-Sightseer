@@ -11,6 +11,7 @@ Core.lua
 Planner\Util.lua
 Planner\Geography.lua
 Planner\Wings.lua
+Planner\Levels.lua
 Planner\XP.lua
 Planner\Catalog.lua
 Planner\Tour.lua

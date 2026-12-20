@@ -8,7 +8,7 @@ metadata.load("./QuestieDB.toc", "QuestieDB")
 metadata.loadAddon("./QuestieDB.toc", "QuestieDB", ".", "forever")
 
 local ns = {}
-for _, file in ipairs({ "Planner/Util.lua", "Planner/Geography.lua", "Planner/Wings.lua", "Planner/XP.lua", "Planner/Catalog.lua", "Planner/Tour.lua" }) do
+for _, file in ipairs({ "Planner/Util.lua", "Planner/Geography.lua", "Planner/Wings.lua", "Planner/Levels.lua", "Planner/XP.lua", "Planner/Catalog.lua", "Planner/Tour.lua" }) do
     assert(loadfile(project .. "/" .. file))("Sightseer", ns)
 end
 ns.LibQuestieDB = GetLibQuestieDB(6, "Sightseer")

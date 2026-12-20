@@ -87,7 +87,7 @@ Geography.excludedAreas = {
     [3277] = true, [3358] = true, [2597] = true,                 -- battlegrounds
     [1977] = true, [3428] = true, [3429] = true, [3456] = true,  -- ZG, AQ, Naxxramas
     [2717] = true, [2677] = true, [2159] = true,                 -- MC, BWL, Onyxia
-    [16597] = true,                                              -- Forever's Hyjal Summit raid
+    [16597] = true, [16871] = true,                              -- Forever raids: Hyjal Summit, The Barrow Deeps
     [16941] = true,                                              -- Forever's crafting quests
     [2257] = true, [2917] = true, [2918] = true,                 -- Deeprun Tram, PvP halls
 }
