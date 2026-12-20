@@ -100,6 +100,23 @@ for id, published in pairs(ns.PublishedLevels) do
     if info then check(info.low == published[1] and info.high == published[2], info.name .. " uses its published range") end
 end
 
+-- Forever zones and travel (sources in Planner/Geography.lua).
+do
+    local G = ns.Geography
+    G.SetFaction("Horde")
+    check(G.TravelCost(16593, 215) == 2, "Horde airship from Zephras lands in Mulgore")
+    check(G.TravelCost(16593, 17) == 3, "Zephras to the Barrens is the airship plus one border")
+    check(G.TravelCost(16593, 12) == 5, "Zephras to Elwynn is a long trip for the Horde")
+    G.SetFaction("Alliance")
+    check(G.TravelCost(16593, 36) == 2, "Alliance airship from Zephras lands in Alterac Mountains")
+    check(G.TravelCost(16593, 215) == 5, "Mulgore is a long trip from Zephras for the Alliance")
+    check(G.AreNeighbours(16591, 3) and G.AreNeighbours(16591, 46), "Riverglades borders Badlands and Burning Steppes")
+    check(G.AreNeighbours(16651, 405), "Shen'dralas borders Desolace")
+    check(G.AreNeighbours(25, 51), "Blackrock Mountain borders Searing Gorge")
+    check(G.excludedAreas[16606], "Darkspear Islands battleground excluded")
+    check(not tauren.byZone[16606] and not tauren.byZone[0], "no battleground or zone-0 quests in the catalog")
+end
+
 -- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
 local firsts = {}
 local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done

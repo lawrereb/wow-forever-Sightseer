@@ -49,6 +49,7 @@ end
 --                patternMemory = {["from>to"] = count}, ... },
 -- }
 function Tour.Plan(catalog, options)
+    Geography.SetFaction(catalog.character.faction)
     local state = { level = options.level or 1, xp = options.xp or 0 }
     local done = {}
     for id in pairs(options.done or {}) do done[id] = true end

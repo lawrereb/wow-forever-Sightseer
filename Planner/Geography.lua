@@ -43,6 +43,9 @@ region(KALIMDOR, {
     { 490, 1377 },                    -- Un'Goro: Silithus
     { 361, 618, 493, 616 },           -- Felwood: Winterspring, Moonglade, Mount Hyjal
     { 618, 493, 616 },                -- Winterspring: Moonglade, Mount Hyjal
+    -- Shen'dralas (Forever): on foot from Desolace through the Valley of Bones, the only
+    -- neighbour its Warcraft Wiki page lists (read 2026-12-20, https://warcraft.wiki.gg/wiki/Shen%27dralas).
+    { 16651, 405 },
 })
 
 region(EASTERN_KINGDOMS, {
@@ -56,6 +59,11 @@ region(EASTERN_KINGDOMS, {
     { 8, 4 },                         -- Swamp of Sorrows: Blasted Lands
     { 46, 51 },                       -- Burning Steppes: Searing Gorge
     { 51, 3 },                        -- Searing Gorge: Badlands
+    { 25, 51, 46 },                   -- Blackrock Mountain: Searing Gorge, Burning Steppes
+    -- Riverglades (Forever), per its Warcraft Wiki adjacent-regions table (read 2026-12-20,
+    -- https://warcraft.wiki.gg/wiki/Riverglades): Redridge, Badlands, Swamp of Sorrows,
+    -- Burning Steppes on foot; its boat to Tanaris counts as any cross-continent trip.
+    { 16591, 44, 3, 8, 46 },
     { 11, 45 },                       -- Wetlands: Arathi
     { 45, 267, 47 },                  -- Arathi: Hillsbrad, Hinterlands
     { 267, 36, 130, 47 },             -- Hillsbrad: Alterac, Silverpine, Hinterlands
@@ -88,6 +96,7 @@ Geography.startZone = {
 -- Raids, battlegrounds and non-leveling areas never become tour stops.
 Geography.excludedAreas = {
     [3277] = true, [3358] = true, [2597] = true,                 -- battlegrounds
+    [16606] = true,                                              -- Darkspear Islands (Forever battleground)
     [1977] = true, [3428] = true, [3429] = true, [3456] = true,  -- ZG, AQ, Naxxramas
     [2717] = true, [2677] = true, [2159] = true,                 -- MC, BWL, Onyxia
     [16597] = true, [16871] = true,                              -- Forever raids: Hyjal Summit, The Barrow Deeps
@@ -133,8 +142,38 @@ local function hops(from, to)
     return nil
 end
 
+-- Zones off the continents, reached by airship from a landing that depends on faction.
+-- Zephras Isle: "Alliance players will get dropped off at Dalaran in Alterac Mountains, while
+-- Horde players land at the Skywatcher Plateau in northwestern Mulgore" (Warcraft Wiki,
+-- https://warcraft.wiki.gg/wiki/Zephras_Isle, read 2026-12-20).
+Geography.airshipLanding = {
+    [16593] = { Alliance = 36, Horde = 215 },
+}
+local AIRSHIP_COST = 2
+local faction
+
+-- The planner sets this from the character so airship zones land on the right side.
+function Geography.SetFaction(f)
+    faction = f
+end
+
+local landCost
+
 -- Rough travel effort between zones: 0 same zone, ~1 per border, 5 for a boat or zeppelin.
 function Geography.TravelCost(from, to)
+    if not from or from == to then return 0 end
+    for _, pair in ipairs({ { from, to }, { to, from } }) do
+        local landing = Geography.airshipLanding[pair[1]]
+        if landing then
+            local land = faction and landing[faction]
+            if not land then return 5 end
+            return math.min(5, AIRSHIP_COST + landCost(land, pair[2]))
+        end
+    end
+    return landCost(from, to)
+end
+
+function landCost(from, to)
     if not from or from == to then return 0 end
     local a, b = continentOf[from], continentOf[to]
     if not a or not b then return 3 end

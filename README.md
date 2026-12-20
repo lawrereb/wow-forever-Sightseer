@@ -82,9 +82,9 @@ The smoke test's fake frames (`tools/fakeui.lua`) have only the methods each wid
 ## Known gaps and assumptions
 
 - **Untested in game.** Panel layout and the event-driven refresh are unverified.
-- **Zephras Isle** is open to every race in QuestieDB's data, so non-Skyborne characters get it as a level 12–16 stop. Needs confirming that they can actually get there.
+- **Zephras Isle** is open to every race: the Warcraft Wiki says all players can fly there from Dalaran (Alliance) or Skywatcher Plateau in Mulgore (Horde), and 70 of its quests have no race limit. Travel is costed through each faction's landing. Finishing its campaign needs the Skyborne Heroic Pack, and nothing in the game's API tells an addon whether you own it, so a non-Skyborne character without the pack may meet a quest it can't finish. Use `/sights skip` there.
 - **Published dungeon ranges** may lag Forever patches; Shaper's Terrace's wiki page gives both 55–60 and 58–60 (55–60 used).
-- **Forever-only zones** (Riverglades, Shen'dralas, Zephras Isle, Darkspear Islands) have no hand-written neighbours yet, so travel to them is costed neutrally.
-- **Level curve** is the Classic one; check against `UnitXPMax` in game.
+- **Forever-only zones:** Riverglades and Shen'dralas take their neighbours from their Warcraft Wiki pages (cited in `Planner/Geography.lua`). Shen'dralas lists only Desolace, though the wiki also places it between Feralas and Mulgore. Darkspear Islands is a battleground in Forever and is excluded.
+- **Level curve** is the original 1–60 curve. It totals 4,084,700 XP, matching Wowhead's Forever calculator, and Blizzard's lead designer said Forever did not change the curve.
 - **Within a zone** quests are ordered nearest-first from the quest giver, one quest at a time; batching accepts and turn-ins is not done yet.
 - No map pins or waypoints yet.

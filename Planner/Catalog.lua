@@ -276,7 +276,8 @@ function Catalog.Build(LibQuestieDB, character)
                 local fz, fx, fy = finisherZone(id)
                 if fz == q.zone then q.x, q.y = fx, fy else q.x, q.y = nil, nil end
             end
-            if q.zone then quests[id] = q else excluded[id] = "nowhere" end
+            -- Zone 0 holds unfinished and placeholder quests ("REUSE ME", "<NYI>").
+            if q.zone and q.zone ~= 0 then quests[id] = q else excluded[id] = "nowhere" end
         end
     end
 
