@@ -1,0 +1,378 @@
+local addonName, ns = ...
+
+-- The tour planner. Simulates levelling one zone visit at a time: pick the next zone, do every
+-- quest it offers until nothing is left that the character can take, then fit in class trips
+-- and flagged dungeon runs as their levels come due.
+local Tour = {}
+ns.Tour = Tour
+
+local Util, Geography, XP, Catalog = ns.Util, ns.Geography, ns.XP, ns.Catalog
+
+Tour.defaults = {
+    visitsPerZone = 1,     -- 1-3: how many separate trips a zone may take
+    variety = 0.5,         -- 0 = always the best-scoring zone, 1 = loose
+    mobXPFactor = 0.5,     -- kill XP earned alongside quests, as a share of quest XP
+    dungeonRunXP = 0.4,    -- kill XP of one dungeon run, as a share of the level
+    patternWeight = 0.7,   -- penalty for repeating a zone-to-zone step another character took
+    stopAtMaxLevel = true,
+}
+
+-- Share of a zone's quests a visit should be able to finish, by visits allowed. One visit means
+-- arriving late enough that little is still too high when you leave; Forever's grey quests still
+-- pay half XP, so arriving late costs less than arriving early.
+local REQUIRED_COVERAGE = { 0.75, 0.45, 0.25 }
+
+local MAX_STOPS = 250
+local MIN_STOP_QUESTS = 6
+
+local function setting(options, key)
+    local s = options.settings or {}
+    if s[key] ~= nil then return s[key] end
+    return Tour.defaults[key]
+end
+
+-- options = {
+--   level, xp, done = {questId = true}, seed, position = zoneId?, currentZone = zoneId?,
+--   settings = { visitsPerZone, variety, dungeons = {[dungeonId] = "once"|"range"},
+--                patternMemory = {["from>to"] = count}, ... },
+-- }
+function Tour.Plan(catalog, options)
+    local state = { level = options.level or 1, xp = options.xp or 0 }
+    local done = {}
+    for id in pairs(options.done or {}) do done[id] = true end
+    local rng = Util.NewRNG(options.seed or 1)
+    local visitsPerZone = math.max(1, math.min(3, setting(options, "visitsPerZone")))
+    local variety = setting(options, "variety")
+    local mobXPFactor = setting(options, "mobXPFactor")
+    local dungeonRunXP = setting(options, "dungeonRunXP")
+    local patternWeight = setting(options, "patternWeight")
+    local patternMemory = (options.settings or {}).patternMemory or {}
+    local flagged = (options.settings or {}).dungeons or {}
+    local stopAtMax = setting(options, "stopAtMaxLevel")
+
+    local visits, stops, transitions = {}, {}, {}
+    local position = options.position
+    local dungeonState = {}
+    local pickedUp = {}
+
+    local function complete(q)
+        done[q.id] = true
+        local reward = XP.QuestReward(q.xp, q.level, state.level)
+        XP.Gain(state, reward * (1 + mobXPFactor))
+    end
+
+    local function availableIn(zone, kinds)
+        local list = {}
+        for _, q in ipairs(catalog.byZone[zone] or {}) do
+            if (not kinds or kinds[q.kind]) and Catalog.Available(catalog, q, done, state.level) then
+                list[#list + 1] = q
+            end
+        end
+        return list
+    end
+
+    local function nearest(list, x, y)
+        local best, bestScore
+        for _, q in ipairs(list) do
+            local score
+            if x and q.x then
+                local dx, dy = q.x - x, q.y - y
+                score = dx * dx + dy * dy
+            else
+                score = 1e6 + q.req * 100 + q.level
+            end
+            if not bestScore or score < bestScore or (score == bestScore and q.id < best.id) then
+                best, bestScore = q, score
+            end
+        end
+        return best
+    end
+
+    -- Flagged dungeon quests whose giver stands in this zone get picked up on the way.
+    local function collectPickups(zone, stop)
+        for dungeonId in pairs(flagged) do
+            for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
+                if q.zone == zone and not pickedUp[q.id] and Catalog.Available(catalog, q, done, state.level) then
+                    pickedUp[q.id] = true
+                    stop.pickups[#stop.pickups + 1] = q.id
+                end
+            end
+        end
+    end
+
+    local function visitZone(zone, extra)
+        visits[zone] = (visits[zone] or 0) + 1
+        local stop = {
+            kind = "zone", zone = zone, visit = visits[zone], extra = extra or nil,
+            arrive = XP.Fractional(state), quests = {}, pickups = {},
+        }
+        if position and position ~= zone then
+            transitions[#transitions + 1] = position .. ">" .. zone
+        end
+        local x, y
+        while not (stopAtMax and state.level >= XP.MAX_LEVEL) do
+            collectPickups(zone, stop)
+            local q = nearest(availableIn(zone), x, y)
+            if not q then break end
+            complete(q)
+            stop.quests[#stop.quests + 1] = q.id
+            if q.x then x, y = q.x, q.y end
+        end
+        collectPickups(zone, stop)
+        stop.leave = XP.Fractional(state)
+        position = zone
+        stops[#stops + 1] = stop
+    end
+
+    -- Quick look ahead: if the character went to this zone now and did every zone quest whose
+    -- level allows, how much of the zone would they finish and how much of it would be grey?
+    -- Ignores prerequisites and travel, so it's optimistic, which is fine for ranking.
+    local function project(zone)
+        local list = {}
+        for _, q in ipairs(catalog.byZone[zone] or {}) do
+            if q.kind == "zone" and not done[q.id] then list[#list + 1] = q end
+        end
+        if #list == 0 then return nil end
+        table.sort(list, function(a, b)
+            if a.req ~= b.req then return a.req < b.req end
+            return a.id < b.id
+        end)
+        local sim = { level = state.level, xp = state.xp }
+        local taken, covered, grey, levels = {}, 0, 0, {}
+        local progress = true
+        while progress do
+            progress = false
+            for i, q in ipairs(list) do
+                if not taken[i] and q.req <= sim.level and not (q.maxLevel and sim.level > q.maxLevel) then
+                    taken[i] = true
+                    covered = covered + 1
+                    if sim.level - q.level >= 6 then grey = grey + 1 end
+                    XP.Gain(sim, XP.QuestReward(q.xp, q.level, sim.level) * (1 + mobXPFactor))
+                    progress = true
+                end
+            end
+        end
+        for _, q in ipairs(list) do levels[#levels + 1] = q.level end
+        return {
+            total = #list,
+            covered = covered,
+            coverage = covered / #list,
+            greyShare = covered > 0 and grey / covered or 0,
+            median = Util.Median(levels),
+        }
+    end
+
+    -- How good a zone is as the next stop. nil means not a candidate.
+    local function scoreZone(zone, ignoreVisitLimit)
+        if not ignoreVisitLimit and (visits[zone] or 0) >= visitsPerZone then return nil end
+        local available, classHere, pickupsHere = 0, 0, 0
+        for _, q in ipairs(catalog.byZone[zone] or {}) do
+            if not done[q.id] and Catalog.Available(catalog, q, done, state.level) then
+                if q.kind == "zone" then
+                    available = available + 1
+                elseif q.kind == "class" then
+                    classHere = classHere + 1
+                end
+            end
+        end
+        if available < (ignoreVisitLimit and 1 or 2) then return nil end
+        local p = project(zone)
+        if not p then return nil end
+        if not ignoreVisitLimit and p.covered < MIN_STOP_QUESTS then return nil end
+
+        for dungeonId in pairs(flagged) do
+            for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
+                if q.zone == zone and not pickedUp[q.id] and not done[q.id] and q.req <= state.level + 4 then
+                    pickupsHere = pickupsHere + 1
+                end
+            end
+        end
+
+        -- Fewer visits allowed means a zone must be closer to done-able in one go.
+        local needed = REQUIRED_COVERAGE[visitsPerZone]
+        local score = 3 * p.coverage - 4 * p.greyShare
+            - math.max(0, needed - p.coverage) * 10
+            + math.min(p.covered / 20, 2)
+            + math.min(classHere, 2) * 1.5
+            + math.min(pickupsHere, 3) * 0.7
+            - Geography.TravelCost(position, zone) * 0.8
+        -- Zones about to go grey get pushed up so big zones aren't skipped for good.
+        if p.median then
+            local levelsLeft = p.median + 5 - state.level
+            if levelsLeft >= 0 and levelsLeft < 8 then score = score + (8 - levelsLeft) * 0.4 end
+        end
+        if position then
+            score = score - (patternMemory[position .. ">" .. zone] or 0) * patternWeight
+        end
+        for dungeonId, mode in pairs(flagged) do
+            local info = catalog.dungeons[dungeonId]
+            if mode == "range" and info and state.level >= info.low and state.level <= info.high
+                and Geography.TravelCost(zone, info.parentZone) <= 2 then
+                score = score + 0.5
+            end
+        end
+        return score
+    end
+
+    local function chooseZone(ignoreVisitLimit)
+        local candidates, scores = {}, {}
+        for zone in pairs(catalog.byZone) do
+            local s = scoreZone(zone, ignoreVisitLimit)
+            if s then
+                candidates[#candidates + 1] = zone
+                scores[zone] = s
+            end
+        end
+        if options.onChoose then options.onChoose(XP.Fractional(state), scores) end
+        if #candidates == 0 then return nil end
+        table.sort(candidates)
+        -- Only zones close to the best are in the running, so variety never means nonsense.
+        local best = -math.huge
+        for _, z in ipairs(candidates) do best = math.max(best, scores[z]) end
+        local shortlist = {}
+        for _, z in ipairs(candidates) do
+            if scores[z] >= best - 3 then shortlist[#shortlist + 1] = z end
+        end
+        return Util.SoftmaxPick(shortlist, function(z) return scores[z] end, variety * 2, rng)
+    end
+
+    -- Class quests that have waited two levels become a short detour: at most two zones, all
+    -- within two borders of where the character is. Farther ones wait until the tour passes
+    -- nearby (zones holding them score higher, so it tends to).
+    local CLASS_TRIP_REACH, CLASS_TRIP_ZONES = 2, 2
+
+    local function classTrip()
+        local origin = position
+        -- Grey class quests aren't worth a detour; they're still done when passing through.
+        local function inReach(q)
+            return Geography.TravelCost(origin, q.zone) <= CLASS_TRIP_REACH and state.level - q.level < 6
+        end
+        local due = false
+        for _, q in pairs(catalog.quests) do
+            if q.kind == "class" and state.level >= q.req + 2 and inReach(q)
+                and Catalog.Available(catalog, q, done, state.level) then
+                due = true
+                break
+            end
+        end
+        if not due then return end
+        local stop = { kind = "class", arrive = XP.Fractional(state), quests = {}, zones = {} }
+        local zonesUsed = {}
+        for _ = 1, 30 do
+            local list = {}
+            for _, q in pairs(catalog.quests) do
+                if q.kind == "class" and inReach(q) and (zonesUsed[q.zone] or #stop.zones < CLASS_TRIP_ZONES)
+                    and (state.level >= q.req + 2 or q.zone == position)
+                    and Catalog.Available(catalog, q, done, state.level) then
+                    list[#list + 1] = q
+                end
+            end
+            if #list == 0 then break end
+            table.sort(list, function(a, b)
+                local ca, cb = Geography.TravelCost(position, a.zone), Geography.TravelCost(position, b.zone)
+                if ca ~= cb then return ca < cb end
+                return a.id < b.id
+            end)
+            local q = list[1]
+            complete(q)
+            stop.quests[#stop.quests + 1] = q.id
+            if not zonesUsed[q.zone] then
+                zonesUsed[q.zone] = true
+                stop.zones[#stop.zones + 1] = q.zone
+            end
+            position = q.zone
+        end
+        stop.leave = XP.Fractional(state)
+        stops[#stops + 1] = stop
+    end
+
+    local function runDungeon(dungeonId, info)
+        local available = {}
+        for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
+            if Catalog.Available(catalog, q, done, state.level) then available[#available + 1] = q end
+        end
+        local stop = {
+            kind = "dungeon", dungeon = dungeonId, arrive = XP.Fractional(state),
+            quests = {}, detours = {},
+        }
+        for _, q in ipairs(available) do
+            if not pickedUp[q.id] then stop.detours[#stop.detours + 1] = q.id end
+            complete(q)
+            stop.quests[#stop.quests + 1] = q.id
+        end
+        XP.Gain(state, (XP.ToNextLevel(state.level) or 0) * dungeonRunXP)
+        stop.leave = XP.Fractional(state)
+        position = info.parentZone
+        stops[#stops + 1] = stop
+        local ds = dungeonState[dungeonId] or {}
+        ds.runs = (ds.runs or 0) + 1
+        ds.lastLevel = state.level
+        dungeonState[dungeonId] = ds
+    end
+
+    local function dungeonsDue()
+        local ids = {}
+        for id in pairs(flagged) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for _, dungeonId in ipairs(ids) do
+            local mode, info = flagged[dungeonId], catalog.dungeons[dungeonId]
+            local ds = dungeonState[dungeonId] or {}
+            if info and state.level <= info.high + 4 then
+                local available, waitingSoon = 0, 0
+                for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
+                    if Catalog.Available(catalog, q, done, state.level) then
+                        available = available + 1
+                    elseif not done[q.id] and q.req > state.level and q.req <= state.level + 2 then
+                        waitingSoon = waitingSoon + 1
+                    end
+                end
+                if mode == "once" then
+                    if (ds.runs or 0) == 0 and available > 0 and state.level >= info.best - 1 then
+                        runDungeon(dungeonId, info)
+                    end
+                elseif mode == "range" then
+                    local rested = not ds.lastLevel or state.level >= ds.lastLevel + 3
+                    if available > 0 and waitingSoon == 0 and rested then
+                        runDungeon(dungeonId, info)
+                    end
+                end
+            end
+        end
+    end
+
+    -- A new character starts in their race's starting zone.
+    if not options.currentZone and not options.position and state.level <= 5 then
+        local home = Geography.startZone[catalog.character.raceId]
+        if home and #availableIn(home) > 0 then options.currentZone = home end
+    end
+
+    -- A zone the player is already part-way through stays the current stop.
+    if options.currentZone and #availableIn(options.currentZone) > 0 then
+        visitZone(options.currentZone)
+        dungeonsDue()
+        classTrip()
+    end
+
+    while #stops < MAX_STOPS and not (stopAtMax and state.level >= XP.MAX_LEVEL) do
+        local zone = chooseZone(false)
+        local extra = false
+        if not zone then
+            zone = chooseZone(true)
+            extra = true
+        end
+        if not zone then
+            stops[#stops + 1] = { kind = "gap", arrive = XP.Fractional(state) }
+            break
+        end
+        visitZone(zone, extra)
+        dungeonsDue()
+        classTrip()
+    end
+
+    return {
+        stops = stops,
+        transitions = transitions,
+        finalLevel = XP.Fractional(state),
+        done = done,
+    }
+end
