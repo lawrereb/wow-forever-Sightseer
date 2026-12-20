@@ -50,11 +50,20 @@ function Catalog.Build(LibQuestieDB, character)
     local factionLetter = character.faction == "Horde" and "H" or "A"
     assert(raceBit and classBit, "Sightseer: unknown race or class")
 
+    -- Dungeons that share a name (Dire Maul's wings) become one entry under the lowest ID.
+    local canonical = {}
+    for id, entry in pairs(dungeons) do
+        if not Geography.excludedAreas[id] then
+            local name = entry[1]
+            if not canonical[name] or id < canonical[name] then canonical[name] = id end
+        end
+    end
     local dungeonOfArea = {}
     for id, entry in pairs(dungeons) do
         if not Geography.excludedAreas[id] then
-            dungeonOfArea[id] = id
-            for _, alt in ipairs(entry[2] or {}) do dungeonOfArea[alt] = id end
+            local main = canonical[entry[1]]
+            dungeonOfArea[id] = main
+            for _, alt in ipairs(entry[2] or {}) do dungeonOfArea[alt] = main end
         end
     end
 
@@ -300,20 +309,48 @@ function Catalog.Build(LibQuestieDB, character)
     for _, list in pairs(byZone) do table.sort(list, byId) end
     for _, list in pairs(byDungeon) do table.sort(list, byId) end
 
+    -- Mob levels inside each dungeon, from NPC spawns. Level 1-4 entries are critters and
+    -- friendly NPCs, so they're left out.
+    local mobLevels = {}
+    for _, npc in ipairs(Npc.GetAllIds()) do
+        local spawns = Npc.spawns(npc)
+        if spawns then
+            for area in pairs(spawns) do
+                local d = dungeonOfArea[area]
+                if d then
+                    local level = Npc.maxLevel(npc) or Npc.minLevel(npc)
+                    if level and level >= 5 and level <= 63 then
+                        mobLevels[d] = mobLevels[d] or {}
+                        table.insert(mobLevels[d], level)
+                    end
+                end
+            end
+        end
+    end
+
     local dungeonInfo = {}
-    for id, list in pairs(byDungeon) do
-        local levels = {}
-        for _, q in ipairs(list) do levels[#levels + 1] = q.level end
-        table.sort(levels)
-        local entry = dungeons[id]
-        dungeonInfo[id] = {
-            id = id,
-            name = entry[1],
-            parentZone = entry[3],
-            low = levels[1],
-            high = levels[#levels],
-            best = Util.Percentile(levels, 0.5),
-        }
+    for name, id in pairs(canonical) do
+        local questLevels = {}
+        for _, q in ipairs(byDungeon[id] or {}) do questLevels[#questLevels + 1] = q.level end
+        table.sort(questLevels)
+        local mobs = mobLevels[id] or {}
+        table.sort(mobs)
+        -- Too few mob spawns to trust: fall back to the quest levels.
+        if #mobs < 5 then mobs = questLevels end
+        if #mobs > 0 then
+            dungeonInfo[id] = {
+                id = id,
+                name = name,
+                parentZone = topZone(dungeons[id][3]),
+                hasQuests = #questLevels > 0,
+                -- Typical mob level, used to judge the dungeon's colour for the character.
+                level = Util.Percentile(mobs, 0.5),
+                low = Util.Percentile(mobs, 0.1),
+                high = Util.Percentile(mobs, 0.9),
+                -- Best level for a single quest run.
+                best = Util.Percentile(#questLevels > 0 and questLevels or mobs, 0.5),
+            }
+        end
     end
 
     return {

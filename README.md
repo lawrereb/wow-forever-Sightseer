@@ -20,9 +20,13 @@ Status: planner works offline against real QuestieDB Forever data; the in-game l
 
    The pick is a seeded softmax over zones close to the best score, seeded by character name and realm. Same character, same tour; different character, different tour.
 3. **Class detours**: class quests that have waited two levels become a short trip of at most two zones, all within two borders. Farther or grey ones wait until the tour passes nearby.
-4. **Dungeons**: `once` plans one run at the dungeon's best level with whatever quests are open then. `range` runs it again whenever new quests are open and waiting two more levels wouldn't add any, at least three levels apart. Pickups are collected during zone visits; ones missed show as detours.
+4. **Dungeons**: any dungeon can be flagged, whether or not it has quests for you.
+   - `once`: one run, at the level that suits its quests best (or its mobs, if it has none for you).
+   - `farm`: for drops you're after. A run after every zone stop, from just below the dungeon's entry level until its typical mobs go grey for you, or until you turn it off. Zones near a farmed dungeon score higher while you're farming it.
 
-XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still pay half), plus kill XP at 50% of quest XP and 40% of a level per dungeon run.
+   Quests open at run time are done in the run. Pickups are collected during zone visits; ones missed show as detours. Dungeon levels come from the levels of NPCs spawned inside (median for its colour, 10th–90th percentile for its range); Forever instances with no spawn data use their quest levels. Dire Maul's wings are one entry; Scarlet Monastery is one entry, not four wings.
+
+XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still pay half), plus kill XP at 50% of quest XP. A dungeon run is worth 40% of a level while the dungeon is yellow or harder, half that once it's green, nothing when grey (Classic colour rules).
 
 ## Settings
 
@@ -30,7 +34,7 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 |---|---|---|
 | visits per zone | 1 | 1–3. With 1, a zone is done in one go and anything still too high when you leave is skipped. |
 | variety | 0.5 | 0 always takes the best-scoring zone; 1 wanders more among good options. |
-| dungeons | none | per dungeon: `once` or `range`. |
+| dungeons | none | per dungeon: `once` or `farm`. |
 
 ## In game
 
@@ -38,8 +42,8 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 /sights                                  show or hide the tour
 /sights visits 1-3
 /sights variety 0-1
-/sights dungeons                         list dungeons with quests for you
-/sights dungeon <name> once|range|off
+/sights dungeons                         list dungeons and their mob levels
+/sights dungeon <name> once|farm|off     off when you've got your drops
 /sights skip                             move on from the current zone
 ```
 
@@ -52,7 +56,7 @@ Requires the QuestieDB addon (Questie itself is optional).
 Need a QuestieDB checkout in `.sources/QuestieDB` (`git clone https://github.com/Questie/QuestieDB.git .sources/QuestieDB`) and Lua 5.1.
 
 ```text
-tools/plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=718:range [--verbose=1]
+tools/plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=796:farm [--verbose=1]
 TOOL=test tools/plan.sh      planner checks (every race start, visit limits, determinism, dungeons)
 TOOL=smoke tools/plan.sh     loads the addon in TOC order against stubbed WoW functions
 TOOL=classq tools/plan.sh    lists a character's class quests and where they send you

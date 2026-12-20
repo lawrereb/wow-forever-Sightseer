@@ -1,5 +1,5 @@
 -- Prints a tour. Usage (via tools/plan.sh):
---   plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=718:range
+--   plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=796:farm
 local ns = dofile(os.getenv("SIGHTSEER_DIR") .. "/tools/offline.lua")
 local RACES = {
     [1] = "Alliance", [3] = "Alliance", [4] = "Alliance", [7] = "Alliance", [95] = "Alliance",
@@ -31,7 +31,8 @@ for i, s in ipairs(plan.stops) do
     if s.kind == "zone" then
         where = ns.ZoneName(s.zone) .. (s.visit > 1 and (" (visit " .. s.visit .. ")") or "") .. (s.extra and " [extra]" or "")
     elseif s.kind == "dungeon" then
-        where = "DUNGEON " .. catalog.dungeons[s.dungeon].name .. (#s.detours > 0 and (" (" .. #s.detours .. " pickups as detours)") or "")
+        where = "DUNGEON " .. catalog.dungeons[s.dungeon].name .. (s.farm and (" farm run " .. s.run) or "")
+            .. (#s.detours > 0 and (" (" .. #s.detours .. " detour pickups)") or "")
     elseif s.kind == "class" then
         local z = {} for _, id in ipairs(s.zones) do z[#z + 1] = ns.ZoneName(id) end
         where = "CLASS TRIP " .. table.concat(z, " > ")

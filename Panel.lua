@@ -19,7 +19,9 @@ local function stopTitle(stop, catalog)
         if stop.visit > 1 then title = title .. " (visit " .. stop.visit .. ")" end
         return title
     elseif stop.kind == "dungeon" then
-        return "Dungeon: " .. catalog.dungeons[stop.dungeon].name
+        local title = "Dungeon: " .. catalog.dungeons[stop.dungeon].name
+        if stop.farm then title = title .. " (farm run " .. stop.run .. ")" end
+        return title
     elseif stop.kind == "class" then
         local zones = {}
         for _, z in ipairs(stop.zones) do zones[#zones + 1] = Game.ZoneName(z) end

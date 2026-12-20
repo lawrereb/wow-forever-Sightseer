@@ -38,6 +38,19 @@ function XP.QuestReward(baseXP, questLevel, charLevel)
     return xp
 end
 
+-- Highest mob level that is grey (gives no XP) to a character of this level. Classic rule.
+function XP.GreyLevel(level)
+    if level <= 5 then return 0 end
+    if level < 40 then return level - math.floor(level / 10) - 5 end
+    if level < 60 then return level - math.floor(level / 5) - 1 end
+    return 51
+end
+
+-- Highest mob level that is green, i.e. below yellow. Classic: two levels or more below you.
+function XP.GreenTop(level)
+    return level - 3
+end
+
 -- Adds XP to a {level, xp} state, levelling up as needed.
 function XP.Gain(state, amount)
     state.xp = state.xp + amount

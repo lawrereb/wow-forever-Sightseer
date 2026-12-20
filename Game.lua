@@ -142,7 +142,8 @@ local function listDungeons()
     local flags = charDB().settings.dungeons
     for _, id in ipairs(ids) do
         local info = catalog.dungeons[id]
-        say(string.format("%s (%d-%d)%s", info.name, info.low, info.high, flags[id] and (" - " .. flags[id]) or ""))
+        say(string.format("%s: mobs %d-%d%s%s", info.name, info.low, info.high,
+            info.hasQuests and "" or ", no quests for you", flags[id] and (" - " .. flags[id]) or ""))
     end
 end
 
@@ -150,8 +151,10 @@ local HELP = {
     "/sights - show or hide the tour",
     "/sights visits 1-3 - how many trips a zone may take",
     "/sights variety 0-1 - 0 sticks to the best zone, 1 wanders more",
-    "/sights dungeons - list dungeons with quests for you",
-    "/sights dungeon <name> once|range|off - plan around a dungeon",
+    "/sights dungeons - list dungeons and their mob levels",
+    "/sights dungeon <name> once - one run, timed for its quests",
+    "/sights dungeon <name> farm - a run every stop until it's grey for you",
+    "/sights dungeon <name> off - stop planning it (e.g. you got your drops)",
     "/sights skip - move on from the current zone",
 }
 
@@ -184,11 +187,11 @@ SlashCmdList.SIGHTSEER = function(input)
     elseif command == "dungeon" then
         local name, mode = rest:match("^(.-)%s+(%a+)$")
         mode = mode and mode:lower()
-        if not name or (mode ~= "once" and mode ~= "range" and mode ~= "off") then
-            return say("usage: /sights dungeon <name> once|range|off")
+        if not name or (mode ~= "once" and mode ~= "farm" and mode ~= "off") then
+            return say("usage: /sights dungeon <name> once|farm|off")
         end
         local id = findDungeon(name)
-        if not id then return say("No dungeon with quests for you matches \"" .. name .. "\".") end
+        if not id then return say("No dungeon matches \"" .. name .. "\". Try /sights dungeons.") end
         settings.dungeons[id] = mode ~= "off" and mode or nil
         say(catalog.dungeons[id].name .. ": " .. mode .. ".")
         Game.Replan()

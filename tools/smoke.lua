@@ -54,7 +54,8 @@ end
 local slash = SlashCmdList.SIGHTSEER
 slash("help")
 slash("dungeons")
-slash("dungeon wailing range")
+slash("dungeon scarlet farm")
+slash("dungeon nosuchplace farm")
 slash("visits 2")
 slash("")
 print(lastText)

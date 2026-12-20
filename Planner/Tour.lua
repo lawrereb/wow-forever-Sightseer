@@ -31,9 +31,21 @@ local function setting(options, key)
     return Tour.defaults[key]
 end
 
+-- A farmed dungeon is run from just below its entry level until its typical mobs go grey.
+function Tour.Farming(info, level)
+    return level >= info.low - 1 and info.level > XP.GreyLevel(level)
+end
+
+-- Kill XP of a run by the dungeon's colour: full while yellow or harder, less once green.
+function Tour.RunXPFactor(info, level)
+    if info.level <= XP.GreyLevel(level) then return 0 end
+    if info.level <= XP.GreenTop(level) then return 0.5 end
+    return 1
+end
+
 -- options = {
 --   level, xp, done = {questId = true}, seed, position = zoneId?, currentZone = zoneId?,
---   settings = { visitsPerZone, variety, dungeons = {[dungeonId] = "once"|"range"},
+--   settings = { visitsPerZone, variety, dungeons = {[dungeonId] = "once"|"farm"},
 --                patternMemory = {["from>to"] = count}, ... },
 -- }
 function Tour.Plan(catalog, options)
@@ -206,7 +218,7 @@ function Tour.Plan(catalog, options)
         end
         for dungeonId, mode in pairs(flagged) do
             local info = catalog.dungeons[dungeonId]
-            if mode == "range" and info and state.level >= info.low and state.level <= info.high
+            if mode == "farm" and info and Tour.Farming(info, state.level)
                 and Geography.TravelCost(zone, info.parentZone) <= 2 then
                 score = score + 0.5
             end
@@ -286,30 +298,29 @@ function Tour.Plan(catalog, options)
         stops[#stops + 1] = stop
     end
 
-    local function runDungeon(dungeonId, info)
-        local available = {}
-        for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
-            if Catalog.Available(catalog, q, done, state.level) then available[#available + 1] = q end
-        end
+    local function runDungeon(dungeonId, info, farm)
         local stop = {
-            kind = "dungeon", dungeon = dungeonId, arrive = XP.Fractional(state),
+            kind = "dungeon", dungeon = dungeonId, farm = farm or nil, arrive = XP.Fractional(state),
             quests = {}, detours = {},
         }
-        for _, q in ipairs(available) do
-            if not pickedUp[q.id] then stop.detours[#stop.detours + 1] = q.id end
-            complete(q)
-            stop.quests[#stop.quests + 1] = q.id
+        for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
+            if Catalog.Available(catalog, q, done, state.level) then
+                if not pickedUp[q.id] then stop.detours[#stop.detours + 1] = q.id end
+                complete(q)
+                stop.quests[#stop.quests + 1] = q.id
+            end
         end
-        XP.Gain(state, (XP.ToNextLevel(state.level) or 0) * dungeonRunXP)
+        XP.Gain(state, (XP.ToNextLevel(state.level) or 0) * dungeonRunXP * Tour.RunXPFactor(info, state.level))
         stop.leave = XP.Fractional(state)
         position = info.parentZone
         stops[#stops + 1] = stop
         local ds = dungeonState[dungeonId] or {}
         ds.runs = (ds.runs or 0) + 1
-        ds.lastLevel = state.level
+        stop.run = ds.runs
         dungeonState[dungeonId] = ds
     end
 
+    -- Called after every zone stop: a farmed dungeon gets one run per stop while it's in range.
     local function dungeonsDue()
         local ids = {}
         for id in pairs(flagged) do ids[#ids + 1] = id end
@@ -317,25 +328,17 @@ function Tour.Plan(catalog, options)
         for _, dungeonId in ipairs(ids) do
             local mode, info = flagged[dungeonId], catalog.dungeons[dungeonId]
             local ds = dungeonState[dungeonId] or {}
-            if info and state.level <= info.high + 4 then
-                local available, waitingSoon = 0, 0
+            if info and mode == "once" then
+                local available = 0
                 for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
-                    if Catalog.Available(catalog, q, done, state.level) then
-                        available = available + 1
-                    elseif not done[q.id] and q.req > state.level and q.req <= state.level + 2 then
-                        waitingSoon = waitingSoon + 1
-                    end
+                    if Catalog.Available(catalog, q, done, state.level) then available = available + 1 end
                 end
-                if mode == "once" then
-                    if (ds.runs or 0) == 0 and available > 0 and state.level >= info.best - 1 then
-                        runDungeon(dungeonId, info)
-                    end
-                elseif mode == "range" then
-                    local rested = not ds.lastLevel or state.level >= ds.lastLevel + 3
-                    if available > 0 and waitingSoon == 0 and rested then
-                        runDungeon(dungeonId, info)
-                    end
+                if (ds.runs or 0) == 0 and state.level >= info.best - 1 and XP.GreyLevel(state.level) < info.level
+                    and (available > 0 or not info.hasQuests) then
+                    runDungeon(dungeonId, info, false)
                 end
+            elseif info and mode == "farm" and Tour.Farming(info, state.level) then
+                runDungeon(dungeonId, info, true)
             end
         end
     end

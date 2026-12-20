@@ -28,7 +28,7 @@ for _, ch in ipairs(characters) do
             check(plan.stops[1].kind == "zone" and plan.stops[1].zone == ch.home, tag .. ": starts in home zone")
             local perZone, order = {}, {}
             for _, s in ipairs(plan.stops) do
-                check(s.kind == "gap" or #s.quests > 0, tag .. ": no empty stops")
+                check(s.kind == "gap" or s.kind == "dungeon" or #s.quests > 0, tag .. ": no empty stops")
                 if s.kind == "zone" then
                     perZone[s.zone] = (perZone[s.zone] or 0) + 1
                     if not s.extra then check(perZone[s.zone] <= visits, tag .. ": visit limit kept") end
@@ -45,17 +45,37 @@ end
 
 -- Dungeon flags.
 local tauren = Catalog.Build(L, characters[1])
-local function dungeonStops(flags)
+local function dungeonRuns(flags)
     local plan = Tour.Plan(tauren, { level = 1, seed = 7, settings = { dungeons = flags } })
     local runs = {}
     for _, s in ipairs(plan.stops) do
-        if s.kind == "dungeon" then runs[s.dungeon] = (runs[s.dungeon] or 0) + 1 end
+        if s.kind == "dungeon" then
+            runs[s.dungeon] = runs[s.dungeon] or {}
+            table.insert(runs[s.dungeon], s.arrive)
+        end
     end
     return runs
 end
-check((dungeonStops({ [718] = "once" })[718] or 0) == 1, "Wailing Caverns once: one run")
-check((dungeonStops({})[718] or 0) == 0, "unflagged dungeon: no run")
-check((dungeonStops({ [796] = "range" })[796] or 0) >= 1, "Scarlet Monastery range: at least one run")
+check(#(dungeonRuns({ [718] = "once" })[718] or {}) == 1, "Wailing Caverns once: one run")
+check(dungeonRuns({})[718] == nil, "unflagged dungeon: no run")
+local sm = tauren.dungeons[796]
+local smRuns = dungeonRuns({ [796] = "farm" })[796] or {}
+check(#smRuns >= 3, "Scarlet Monastery farm: several runs (got " .. #smRuns .. ")")
+for _, level in ipairs(smRuns) do
+    check(ns.XP.GreyLevel(math.floor(level)) < sm.level, "farm runs only while the dungeon isn't grey (run at " .. level .. ")")
+end
+-- A dungeon with no quests for this character can still be farmed.
+local questless
+for id, info in pairs(tauren.dungeons) do
+    if not info.hasQuests and info.high < 60 then questless = id break end
+end
+check(questless ~= nil, "some dungeon has no quests for a Tauren warrior")
+if questless then
+    check(#(dungeonRuns({ [questless] = "farm" })[questless] or {}) >= 1, "questless dungeon " .. tauren.dungeons[questless].name .. " can be farmed")
+end
+local direMaul = 0
+for _, info in pairs(tauren.dungeons) do if info.name == "Dire Maul" then direMaul = direMaul + 1 end end
+check(direMaul == 1, "Dire Maul's wings are one entry")
 
 -- Starting mid-way keeps the current zone first.
 local mid = Tour.Plan(tauren, { level = 24, seed = 7, currentZone = 331 })

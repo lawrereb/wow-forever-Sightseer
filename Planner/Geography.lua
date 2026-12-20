@@ -89,6 +89,7 @@ Geography.excludedAreas = {
     [2717] = true, [2677] = true, [2159] = true,                 -- MC, BWL, Onyxia
     [16597] = true,                                              -- Forever's Hyjal Summit raid
     [16941] = true,                                              -- Forever's crafting quests
+    [2257] = true, [2917] = true, [2918] = true,                 -- Deeprun Tram, PvP halls
 }
 
 function Geography.Continent(zone)
