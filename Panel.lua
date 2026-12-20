@@ -12,7 +12,7 @@ local function questName(id)
     return ns.LibQuestieDB.Quest.name(id) or ("quest " .. id)
 end
 
-local function stopTitle(stop, catalog)
+function Panel.StopTitle(stop, catalog)
     local Game = ns.Game
     if stop.kind == "zone" then
         local title = Game.ZoneName(stop.zone)
@@ -39,7 +39,7 @@ local function render()
     local lines = {}
     local first = plan.stops[1]
     if first then
-        lines[#lines + 1] = string.format("|cffffd200Now:|r %s  (level %.1f to %.1f)", stopTitle(first, catalog),
+        lines[#lines + 1] = string.format("|cffffd200Now:|r %s  (level %.1f to %.1f)", Panel.StopTitle(first, catalog),
             first.arrive, first.leave or first.arrive)
         for _, id in ipairs(first.quests or {}) do
             local status = C_QuestLog.IsOnQuest(id) and ACTIVE or TODO
@@ -58,7 +58,7 @@ local function render()
     for i = 2, #plan.stops do
         local stop = plan.stops[i]
         lines[#lines + 1] = string.format("   %.0f-%.0f  %s  (%d quests)", stop.arrive, stop.leave or stop.arrive,
-            stopTitle(stop, catalog), #(stop.quests or {}))
+            Panel.StopTitle(stop, catalog), #(stop.quests or {}))
     end
     text:SetText(table.concat(lines, "\n"))
     frame.scroll:GetScrollChild():SetHeight(text:GetStringHeight() + 20)
@@ -76,6 +76,12 @@ local function build()
     frame:SetClampedToScreen(true)
     frame.TitleText:SetText("Sightseer")
     tinsert(UISpecialFrames, "SightseerFrame")
+
+    local options = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    options:SetSize(80, 20)
+    options:SetPoint("TOPRIGHT", -30, -3)
+    options:SetText("Settings")
+    options:SetScript("OnClick", function() ns.Options.Open() end)
 
     local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 12, -32)

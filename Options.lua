@@ -1,0 +1,241 @@
+local addonName, ns = ...
+
+-- The settings page (Options > AddOns > Sightseer). Everything on it is per character: route
+-- settings, the seed draw with its full route, and a mode for every dungeon.
+local Options = {}
+ns.Options = Options
+
+local page, category
+local visitsSlider, varietySlider
+local seedText, prevButton, routeText, routeScroll
+local dungeonRows = {}
+local replanToken = 0
+local refreshing = false   -- re-initialising sliders fires their change callback; ignore it then
+
+local COLUMN_WIDTH = 300
+local DUNGEON_MODES = { { nil, "Off" }, { "once", "Once" }, { "farm", "Farm" } }
+
+local function settings()
+    return ns.Game.CharDB().settings
+end
+
+-- Sliders fire on every step while dragging; plan once they settle.
+local function replanSoon(fresh)
+    replanToken = replanToken + 1
+    local token = replanToken
+    C_Timer.After(0.3, function()
+        if token == replanToken then ns.Game.Replan(fresh) end
+    end)
+end
+
+local function header(parent, text, anchor, y)
+    local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, y)
+    label:SetText(text)
+    return label
+end
+
+local function slider(parent, anchor, label, minValue, maxValue, steps, format, onChange)
+    local title = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    title:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
+    title:SetText(label)
+    local control = CreateFrame("Frame", nil, parent, "MinimalSliderWithSteppersTemplate")
+    control:SetWidth(200)
+    control:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    control.minValue, control.maxValue, control.steps = minValue, maxValue, steps
+    control.formatters = { [MinimalSliderWithSteppersMixin.Label.Right] = format }
+    control:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value)
+        if not refreshing then onChange(value) end
+    end, control)
+    return control, title
+end
+
+local function button(parent, text, width, onClick)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetSize(width, 22)
+    b:SetText(text)
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
+local function renderRoute()
+    local plan, catalog = ns.Game.Plan(), ns.Game.Catalog()
+    if not plan or not catalog then
+        routeText:SetText("No plan yet.")
+        return
+    end
+    local lines = {}
+    for i, stop in ipairs(plan.stops) do
+        lines[#lines + 1] = string.format("%2d. %4.1f-%4.1f  %s  (%d)", i, stop.arrive, stop.leave or stop.arrive,
+            ns.Panel.StopTitle(stop, catalog), #(stop.quests or {}))
+    end
+    lines[#lines + 1] = " "
+    lines[#lines + 1] = string.format("Ends at level %.1f.", plan.finalLevel)
+    routeText:SetText(table.concat(lines, "\n"))
+    routeScroll:GetScrollChild():SetHeight(routeText:GetStringHeight() + 10)
+end
+
+local function buildDungeonRows(parent)
+    local catalog = ns.Game.Catalog()
+    if not catalog or #dungeonRows > 0 then return end
+    local ids = {}
+    for id in pairs(catalog.dungeons) do ids[#ids + 1] = id end
+    table.sort(ids, function(a, b)
+        local da, db = catalog.dungeons[a], catalog.dungeons[b]
+        if da.level ~= db.level then return da.level < db.level end
+        return da.name < db.name
+    end)
+    for i, id in ipairs(ids) do
+        local info = catalog.dungeons[id]
+        local row = CreateFrame("Frame", nil, parent)
+        row:SetSize(COLUMN_WIDTH - 30, 26)
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * 26)
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        name:SetPoint("LEFT")
+        name:SetWidth(COLUMN_WIDTH - 150)
+        name:SetJustifyH("LEFT")
+        name:SetText(string.format("%s |cff999999%d-%d%s|r", info.name, info.low, info.high,
+            info.hasQuests and "" or ", no quests"))
+        local dropdown = CreateFrame("DropdownButton", nil, row, "WowStyle1DropdownTemplate")
+        dropdown:SetWidth(100)
+        dropdown:SetPoint("RIGHT")
+        dropdown:SetupMenu(function(_, rootDescription)
+            for _, choice in ipairs(DUNGEON_MODES) do
+                local mode, text = choice[1], choice[2]
+                rootDescription:CreateRadio(text,
+                    function() return settings().dungeons[id] == mode end,
+                    function()
+                        settings().dungeons[id] = mode
+                        ns.Game.Replan()
+                    end)
+            end
+        end)
+        dungeonRows[#dungeonRows + 1] = { row = row, dropdown = dropdown }
+    end
+    parent:SetHeight(#ids * 26 + 10)
+end
+
+local function build()
+    page = CreateFrame("Frame")
+    page:Hide()
+
+    local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText("Sightseer")
+    local who = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    who:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    page.who = who
+
+    -- Left column: route settings, seed, dungeons.
+    local routeHeader = header(page, "Route", who, -14)
+    local visitsTitle
+    visitsSlider, visitsTitle = slider(page, routeHeader, "Visits per zone", 1, 3, 2,
+        function(v) return tostring(math.floor(v + 0.5)) end,
+        function(v)
+            local n = math.floor(v + 0.5)
+            if settings().visitsPerZone ~= n then
+                settings().visitsPerZone = n
+                replanSoon()
+            end
+        end)
+    local varietyTitle
+    varietySlider, varietyTitle = slider(page, visitsSlider, "Variety (0 = best zone, 1 = wander)", 0, 1, 20,
+        function(v) return string.format("%.2f", v) end,
+        function(v)
+            v = math.floor(v * 20 + 0.5) / 20
+            if settings().variety ~= v then
+                settings().variety = v
+                replanSoon()
+            end
+        end)
+
+    local seedHeader = header(page, "Seed", varietySlider, -16)
+    seedText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    seedText:SetPoint("TOPLEFT", seedHeader, "BOTTOMLEFT", 0, -6)
+    seedText:SetWidth(COLUMN_WIDTH)
+    seedText:SetJustifyH("LEFT")
+
+    prevButton = button(page, "< Previous draw", 120, function()
+        local db = ns.Game.CharDB()
+        db.reroll = math.max(0, (db.reroll or 0) - 1)
+        ns.Game.Replan(true)
+    end)
+    prevButton:SetPoint("TOPLEFT", seedText, "BOTTOMLEFT", 0, -6)
+    local nextButton = button(page, "Next draw >", 120, function()
+        local db = ns.Game.CharDB()
+        db.reroll = (db.reroll or 0) + 1
+        ns.Game.Replan(true)
+    end)
+    nextButton:SetPoint("LEFT", prevButton, "RIGHT", 6, 0)
+    local freshButton = button(page, "Fresh plan", 120, function() ns.Game.Replan(true) end)
+    freshButton:SetPoint("TOPLEFT", prevButton, "BOTTOMLEFT", 0, -4)
+    local hereButton = button(page, "Plan from here", 120, function() ns.Game.Replan(false) end)
+    hereButton:SetPoint("LEFT", freshButton, "RIGHT", 6, 0)
+
+    local dungeonHeader = header(page, "Dungeons", freshButton, -16)
+    local dungeonScroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
+    dungeonScroll:SetPoint("TOPLEFT", dungeonHeader, "BOTTOMLEFT", 0, -6)
+    dungeonScroll:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 16, 16)
+    dungeonScroll:SetWidth(COLUMN_WIDTH)
+    local dungeonList = CreateFrame("Frame", nil, dungeonScroll)
+    dungeonList:SetSize(COLUMN_WIDTH - 30, 10)
+    dungeonScroll:SetScrollChild(dungeonList)
+    page.dungeonList = dungeonList
+
+    -- Right column: the full route of the current draw.
+    local routeTitle = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    routeTitle:SetPoint("TOPLEFT", page, "TOPLEFT", COLUMN_WIDTH + 50, -50)
+    routeTitle:SetText("Route for this draw")
+    routeScroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
+    routeScroll:SetPoint("TOPLEFT", routeTitle, "BOTTOMLEFT", 0, -6)
+    routeScroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -30, 16)
+    local routeChild = CreateFrame("Frame", nil, routeScroll)
+    routeChild:SetSize(COLUMN_WIDTH, 10)
+    routeScroll:SetScrollChild(routeChild)
+    routeText = routeChild:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    routeText:SetPoint("TOPLEFT")
+    routeText:SetWidth(COLUMN_WIDTH)
+    routeText:SetJustifyH("LEFT")
+    routeText:SetJustifyV("TOP")
+
+    -- Blizzard calls OnRefresh when the page is shown.
+    function page:OnRefresh()
+        Options.Refresh(true)
+    end
+end
+
+-- Brings every control in line with the saved settings and the current plan.
+function Options.Refresh(fromSettingsPanel)
+    if not page or not (page:IsShown() or fromSettingsPanel) then return end
+    local game = ns.Game
+    if not game.Catalog() then return end
+    if not game.Plan() then game.Replan() return end
+    local s = settings()
+    refreshing = true
+    page.who:SetText("Settings for " .. game.CharKey() .. ". Each character keeps its own.")
+    visitsSlider:Init(s.visitsPerZone or ns.Tour.defaults.visitsPerZone, visitsSlider.minValue,
+        visitsSlider.maxValue, visitsSlider.steps, visitsSlider.formatters)
+    varietySlider:Init(s.variety or ns.Tour.defaults.variety, varietySlider.minValue,
+        varietySlider.maxValue, varietySlider.steps, varietySlider.formatters)
+    refreshing = false
+    local draw = game.CharDB().reroll or 0
+    seedText:SetText(string.format("%s, draw %d. The same seed always gives the same route; other draws give other routes.",
+        game.CharKey(), draw))
+    prevButton:SetEnabled(draw > 0)
+    buildDungeonRows(page.dungeonList)
+    for _, row in ipairs(dungeonRows) do row.dropdown:GenerateMenu() end
+    renderRoute()
+end
+
+function Options.Open()
+    if category then Settings.OpenToCategory(category:GetID()) end
+end
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("PLAYER_LOGIN")
+loader:SetScript("OnEvent", function()
+    if not ns.LibQuestieDB then return end
+    build()
+    category = Settings.RegisterCanvasLayoutCategory(page, "Sightseer")
+    Settings.RegisterAddOnCategory(category)
+end)

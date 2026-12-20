@@ -44,10 +44,20 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 /sights variety 0-1
 /sights dungeons                         list dungeons and their mob levels
 /sights dungeon <name> once|farm|off     off when you've got your drops
+/sights options                          open the settings page
 /sights skip                             move on from the current zone
 /sights fresh                            new plan from your level and finished quests, setting out from your capital
 /sights reroll                           like fresh, but draws a different route
 ```
+
+## Settings page
+
+Options > AddOns > Sightseer, the Settings button on the tour window, or `/sights options`. Everything on it is per character:
+
+- **Route:** sliders for visits per zone and variety. The plan redraws when you let go.
+- **Seed:** the character's seed and current draw, with Previous/Next draw (same as `reroll`), Fresh plan (from your capital) and Plan from here.
+- **Dungeons:** every dungeon with its level range, each set to Off, Once or Farm.
+- **Route for this draw:** the whole tour, stop by stop with levels, so you can step through draws and keep one you like.
 
 Plans never read what's in your quest log; they use your level, finished quests and the character's seed. A normal replan also uses where you're standing and the zone it locked in last time. `fresh` drops both and assumes you set out from Orgrimmar or Stormwind, so alts with near-identical progress in the same spot still spread out. `reroll` changes the seed and plans fresh.
 

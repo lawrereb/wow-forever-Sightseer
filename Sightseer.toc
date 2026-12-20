@@ -17,3 +17,4 @@ Planner\Catalog.lua
 Planner\Tour.lua
 Game.lua
 Panel.lua
+Options.lua

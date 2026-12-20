@@ -28,6 +28,9 @@ local function charDB()
     return db
 end
 
+Game.CharDB = charDB
+Game.CharKey = charKey
+
 local function accountDB()
     SightseerDB = SightseerDB or {}
     SightseerDB.tours = SightseerDB.tours or {}
@@ -118,6 +121,7 @@ function Game.Replan(fresh)
     end
     accountDB().tours[charKey()] = { transitions = plan.transitions }
     if ns.Panel then ns.Panel.Refresh() end
+    if ns.Options then ns.Options.Refresh() end
     return plan
 end
 
@@ -159,6 +163,7 @@ local HELP = {
     "/sights dungeon <name> once - one run, timed for its quests",
     "/sights dungeon <name> farm - a run every stop until it's grey for you",
     "/sights dungeon <name> off - stop planning it (e.g. you got your drops)",
+    "/sights options - open the settings page",
     "/sights skip - move on from the current zone",
     "/sights fresh - new plan from your level and finished quests, setting out from your capital",
     "/sights reroll - like fresh, but draws a different route",
@@ -201,6 +206,8 @@ SlashCmdList.SIGHTSEER = function(input)
         settings.dungeons[id] = mode ~= "off" and mode or nil
         say(catalog.dungeons[id].name .. ": " .. mode .. ".")
         Game.Replan()
+    elseif command == "options" or command == "config" or command == "settings" then
+        ns.Options.Open()
     elseif command == "fresh" then
         Game.Replan(true)
         say("Fresh plan from your level and finished quests.")
