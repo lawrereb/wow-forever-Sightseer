@@ -328,29 +328,104 @@ function Catalog.Build(LibQuestieDB, character)
         end
     end
 
+    -- Split dungeons with wings: each wing becomes its own dungeon, and each quest moves to the
+    -- wing it needs. Kill targets in several wings mean the last of them; an item that drops in
+    -- several wings can come from any, so the one nearest the quest's level; no evidence at all
+    -- also means the nearest by level.
+    local wingInfo = {}
+    for dungeonId, wings in pairs(ns.Wings or {}) do
+        if byDungeon[dungeonId] or dungeons[dungeonId] then
+            local wingOfNpc, wingOfObject = {}, {}
+            for _, wing in ipairs(wings) do
+                local levels = {}
+                for _, npc in ipairs(wing.npcs or {}) do
+                    wingOfNpc[npc] = wing
+                    local level = Npc.maxLevel(npc) or Npc.minLevel(npc)
+                    if level and level >= 5 then levels[#levels + 1] = level end
+                end
+                for _, object in ipairs(wing.objects or {}) do wingOfObject[object] = wing end
+                table.sort(levels)
+                wing.levels = levels
+                wing.level = Util.Percentile(levels, 0.5)
+            end
+            local function nearest(candidates, level)
+                local best
+                for _, wing in ipairs(candidates) do
+                    if wing.level and (not best or math.abs(wing.level - level) < math.abs(best.level - level)) then
+                        best = wing
+                    end
+                end
+                return best
+            end
+            local function highest(candidates)
+                local best
+                for _, wing in ipairs(candidates) do
+                    if wing.level and (not best or wing.level > best.level) then best = wing end
+                end
+                return best
+            end
+            local function placeQuest(q)
+                local objectives = Q.objectives(q.id) or {}
+                local kills, sources = {}, {}
+                for _, o in ipairs(objectives[1] or {}) do kills[#kills + 1] = wingOfNpc[o[1]] end
+                for _, o in ipairs(objectives[5] or {}) do
+                    for _, npc in ipairs(o[1] or {}) do kills[#kills + 1] = wingOfNpc[npc] end
+                end
+                for _, o in ipairs(objectives[2] or {}) do sources[#sources + 1] = wingOfObject[o[1]] end
+                for _, o in ipairs(objectives[3] or {}) do
+                    for _, npc in ipairs(Item.npcDrops(o[1]) or {}) do sources[#sources + 1] = wingOfNpc[npc] end
+                    for _, object in ipairs(Item.objectDrops(o[1]) or {}) do sources[#sources + 1] = wingOfObject[object] end
+                end
+                if #kills > 0 then return highest(kills) end
+                if #sources > 0 then return nearest(sources, q.level) end
+                return nearest(wings, q.level)
+            end
+            -- Take the list out first: one wing reuses the dungeon's own ID.
+            local unsplit = byDungeon[dungeonId] or {}
+            byDungeon[dungeonId] = nil
+            for _, q in ipairs(unsplit) do
+                local wing = placeQuest(q)
+                q.dungeon = wing.id
+                byDungeon[wing.id] = byDungeon[wing.id] or {}
+                table.insert(byDungeon[wing.id], q)
+            end
+            for _, wing in ipairs(wings) do
+                if byDungeon[wing.id] then table.sort(byDungeon[wing.id], byId) end
+                wingInfo[wing.id] = { wing = wing, parent = dungeonId }
+            end
+            canonical[dungeons[dungeonId][1]] = nil
+        end
+    end
+
     local dungeonInfo = {}
-    for name, id in pairs(canonical) do
+    local function describe(id, name, parentArea, mobs)
         local questLevels = {}
         for _, q in ipairs(byDungeon[id] or {}) do questLevels[#questLevels + 1] = q.level end
         table.sort(questLevels)
+        -- Too few mob levels to trust: fall back to the quest levels.
+        if #mobs < 2 then mobs = questLevels end
+        if #mobs == 0 then return end
+        dungeonInfo[id] = {
+            id = id,
+            name = name,
+            parentZone = topZone(parentArea),
+            hasQuests = #questLevels > 0,
+            -- Typical mob level, used to judge the dungeon's colour for the character.
+            level = Util.Percentile(mobs, 0.5),
+            low = Util.Percentile(mobs, 0.1),
+            high = Util.Percentile(mobs, 0.9),
+            -- Best level for a single quest run.
+            best = Util.Percentile(#questLevels > 0 and questLevels or mobs, 0.5),
+        }
+    end
+    for id, entry in pairs(wingInfo) do
+        describe(id, entry.wing.name, dungeons[entry.parent][3], entry.wing.levels)
+    end
+    for name, id in pairs(canonical) do
         local mobs = mobLevels[id] or {}
         table.sort(mobs)
-        -- Too few mob spawns to trust: fall back to the quest levels.
-        if #mobs < 5 then mobs = questLevels end
-        if #mobs > 0 then
-            dungeonInfo[id] = {
-                id = id,
-                name = name,
-                parentZone = topZone(dungeons[id][3]),
-                hasQuests = #questLevels > 0,
-                -- Typical mob level, used to judge the dungeon's colour for the character.
-                level = Util.Percentile(mobs, 0.5),
-                low = Util.Percentile(mobs, 0.1),
-                high = Util.Percentile(mobs, 0.9),
-                -- Best level for a single quest run.
-                best = Util.Percentile(#questLevels > 0 and questLevels or mobs, 0.5),
-            }
-        end
+        if #mobs < 5 then mobs = {} end
+        describe(id, name, dungeons[id][3], mobs)
     end
 
     return {

@@ -77,6 +77,19 @@ local direMaul = 0
 for _, info in pairs(tauren.dungeons) do if info.name == "Dire Maul" then direMaul = direMaul + 1 end end
 check(direMaul == 1, "Dire Maul's wings are one entry")
 
+-- Scarlet Monastery is four wings, in rising level order.
+local wingLevels = {}
+for _, id in ipairs({ 796, 10008, 10009, 10010 }) do
+    local info = tauren.dungeons[id]
+    check(info ~= nil and info.name:find("Scarlet Monastery: ", 1, true) == 1, "SM wing " .. id .. " exists")
+    wingLevels[#wingLevels + 1] = info and info.level or 0
+end
+for i = 2, #wingLevels do check(wingLevels[i] >= wingLevels[i - 1], "SM wings rise in level") end
+local plainSM = 0
+for _, info in pairs(tauren.dungeons) do if info.name == "Scarlet Monastery" then plainSM = plainSM + 1 end end
+check(plainSM == 0, "no undivided Scarlet Monastery entry")
+check(#(dungeonRuns({ [796] = "once" })[796] or {}) == 1, "Graveyard once runs even with no open quest")
+
 -- Starting mid-way keeps the current zone first.
 local mid = Tour.Plan(tauren, { level = 24, seed = 7, currentZone = 331 })
 check(mid.stops[1].zone == 331, "current zone stays first")

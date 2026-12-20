@@ -329,12 +329,8 @@ function Tour.Plan(catalog, options)
             local mode, info = flagged[dungeonId], catalog.dungeons[dungeonId]
             local ds = dungeonState[dungeonId] or {}
             if info and mode == "once" then
-                local available = 0
-                for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
-                    if Catalog.Available(catalog, q, done, state.level) then available = available + 1 end
-                end
-                if (ds.runs or 0) == 0 and state.level >= info.best - 1 and XP.GreyLevel(state.level) < info.level
-                    and (available > 0 or not info.hasQuests) then
+                -- One run at the dungeon's best level; quests open by then are done in it.
+                if (ds.runs or 0) == 0 and state.level >= info.best - 1 and XP.GreyLevel(state.level) < info.level then
                     runDungeon(dungeonId, info, false)
                 end
             elseif info and mode == "farm" and Tour.Farming(info, state.level) then

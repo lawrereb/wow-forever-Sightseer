@@ -21,10 +21,10 @@ Status: planner works offline against real QuestieDB Forever data; the in-game l
    The pick is a seeded softmax over zones close to the best score, seeded by character name and realm. Same character, same tour; different character, different tour.
 3. **Class detours**: class quests that have waited two levels become a short trip of at most two zones, all within two borders. Farther or grey ones wait until the tour passes nearby.
 4. **Dungeons**: any dungeon can be flagged, whether or not it has quests for you.
-   - `once`: one run, at the level that suits its quests best (or its mobs, if it has none for you).
+   - `once`: one run, at the level that suits its quests best (or its mobs, if it has none for you), with whatever quests are open by then.
    - `farm`: for drops you're after. A run after every zone stop, from just below the dungeon's entry level until its typical mobs go grey for you, or until you turn it off. Zones near a farmed dungeon score higher while you're farming it.
 
-   Quests open at run time are done in the run. Pickups are collected during zone visits; ones missed show as detours. Dungeon levels come from the levels of NPCs spawned inside (median for its colour, 10th–90th percentile for its range); Forever instances with no spawn data use their quest levels. Dire Maul's wings are one entry; Scarlet Monastery is one entry, not four wings.
+   Quests open at run time are done in the run. Pickups are collected during zone visits; ones missed show as detours. Dungeon levels come from the levels of NPCs spawned inside (median for its colour, 10th–90th percentile for its range). Forever-only instances have spawn entries but almost no levels in QuestieDB (its player-collected trace data records levels outdoors but not inside these instances), so they use their quest levels; published ranges (e.g. Drowned City 35–40) are close. Dire Maul's wings are one entry. Scarlet Monastery is four: Graveyard, Library, Armory, Cathedral, defined in `Planner/Wings.lua` by members placed from QuestieDB's Cata Classic data plus a few well-known bosses and books; quests go to the wing they need (kill targets: the last wing; item drops: the wing nearest the quest's level).
 
 XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still pay half), plus kill XP at 50% of quest XP. A dungeon run is worth 40% of a level while the dungeon is yellow or harder, half that once it's green, nothing when grey (Classic colour rules).
 
