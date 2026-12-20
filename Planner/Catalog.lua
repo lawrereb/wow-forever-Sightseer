@@ -16,6 +16,20 @@ local CLASS_SORT = {
 
 local REPEATABLE = 1
 
+-- Quest givers whose quests are organic bonuses, not tour objectives: the Stormwind library
+-- book hand-ins ("bring back this book you found"). Credited if done, never planned.
+local BONUS_GIVERS = {
+    [211033] = true, -- Garion Wendell
+    [5497] = true,   -- Jennea Cannon
+}
+
+local function givenByBonusNpc(startedBy)
+    for _, npc in ipairs(startedBy and startedBy[1] or {}) do
+        if BONUS_GIVERS[npc] then return true end
+    end
+    return false
+end
+
 -- QuestieDB returns 0 for an absent numeric field.
 local function set(value)
     if value == nil or value == 0 then return nil end
@@ -161,6 +175,11 @@ function Catalog.Build(LibQuestieDB, character)
             reason = "class"
         elseif (Q.specialFlags(id) or 0) % 2 == REPEATABLE then
             reason = "repeatable"
+        elseif (Q.questLevel(id) or 0) >= 60 and (Q.requiredLevel(id) or 1) <= 10 then
+            -- Level-60 quests open at level 1 are reward claims (e.g. Legacy Rewards).
+            reason = "claim"
+        elseif givenByBonusNpc(Q.startedBy(id)) then
+            reason = "bonus"
         elseif set(Q.breadcrumbForQuestId(id)) then
             reason = "breadcrumb"
         elseif Q.requiredSkill(id) or Q.requiredMinRep(id) or set(Q.requiredSpell(id))

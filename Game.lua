@@ -1,0 +1,223 @@
+local addonName, ns = ...
+
+-- Everything that talks to the game: who the character is, what they've done, saved settings,
+-- events and the slash command. The planner itself never touches the WoW API.
+local Game = {}
+ns.Game = Game
+
+local Util, Tour = ns.Util, ns.Tour
+
+local catalog, plan
+local turnedIn = {}
+local refreshQueued = false
+
+local function charKey()
+    return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?")
+end
+
+local function say(text)
+    print("|cff7fbfffSightseer|r: " .. text)
+end
+Game.Say = say
+
+local function charDB()
+    SightseerCharDB = SightseerCharDB or {}
+    local db = SightseerCharDB
+    db.settings = db.settings or {}
+    db.settings.dungeons = db.settings.dungeons or {}
+    return db
+end
+
+local function accountDB()
+    SightseerDB = SightseerDB or {}
+    SightseerDB.tours = SightseerDB.tours or {}
+    return SightseerDB
+end
+
+function Game.ZoneName(areaId)
+    return (areaId and C_Map.GetAreaInfo(areaId)) or ("zone " .. tostring(areaId))
+end
+
+local uiMapToArea
+-- The top-level zone the player stands in, as an AreaTable ID.
+function Game.CurrentZone()
+    local map = C_Map.GetBestMapForUnit("player")
+    if not map or not catalog then return nil end
+    if not uiMapToArea then
+        local source = ns.LibQuestieDB.Support.Get("ZoneDB").private.uiMapIdToAreaId
+        uiMapToArea = loadstring(source)()
+    end
+    local area = uiMapToArea[map]
+    return area and catalog.TopZone(area)
+end
+
+local function character()
+    local _, classToken = UnitClass("player")
+    local _, _, raceId = UnitRace("player")
+    return { raceId = raceId, classToken = classToken, faction = UnitFactionGroup("player") }
+end
+
+local function completedQuests()
+    local done = {}
+    for _, id in ipairs(C_QuestLog.GetAllCompletedQuestIDs() or {}) do done[id] = true end
+    -- The completed list can lag a turn-in, so remember this session's turn-ins too.
+    for id in pairs(turnedIn) do done[id] = true end
+    return done
+end
+
+-- Zone-to-zone steps other characters' tours took, so this one can avoid copying them.
+local function patternMemory()
+    local memory, me = {}, charKey()
+    for key, tour in pairs(accountDB().tours) do
+        if key ~= me then
+            for _, step in ipairs(tour.transitions or {}) do
+                memory[step] = (memory[step] or 0) + 1
+            end
+        end
+    end
+    return memory
+end
+
+function Game.Catalog()
+    if not catalog and ns.LibQuestieDB then
+        catalog = ns.Catalog.Build(ns.LibQuestieDB, character())
+    end
+    return catalog
+end
+
+function Game.Plan()
+    return plan
+end
+
+function Game.Replan()
+    if not Game.Catalog() or InCombatLockdown() then return plan end
+    local db = charDB()
+    local settings = {}
+    for k, v in pairs(db.settings) do settings[k] = v end
+    settings.patternMemory = patternMemory()
+    plan = Tour.Plan(catalog, {
+        level = UnitLevel("player"),
+        xp = UnitXP("player"),
+        done = completedQuests(),
+        seed = Util.HashString(charKey()),
+        position = Game.CurrentZone(),
+        currentZone = db.currentZone,
+        settings = settings,
+    })
+    -- Keep the first zone as the current stop so the tour doesn't flip while you're in it.
+    db.currentZone = nil
+    for _, stop in ipairs(plan.stops) do
+        if stop.kind == "zone" then
+            db.currentZone = stop.zone
+            break
+        end
+    end
+    accountDB().tours[charKey()] = { transitions = plan.transitions }
+    if ns.Panel then ns.Panel.Refresh() end
+    return plan
+end
+
+local function queueRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    C_Timer.After(1, function()
+        refreshQueued = false
+        if ns.Panel and ns.Panel.IsShown() then Game.Replan() end
+    end)
+end
+
+local function findDungeon(text)
+    local id = tonumber(text)
+    if id and catalog.dungeons[id] then return id end
+    text = text:lower()
+    for dungeonId, info in pairs(catalog.dungeons) do
+        if info.name:lower():find(text, 1, true) then return dungeonId end
+    end
+end
+
+local function listDungeons()
+    local ids = {}
+    for id in pairs(catalog.dungeons) do ids[#ids + 1] = id end
+    table.sort(ids, function(a, b) return catalog.dungeons[a].best < catalog.dungeons[b].best end)
+    local flags = charDB().settings.dungeons
+    for _, id in ipairs(ids) do
+        local info = catalog.dungeons[id]
+        say(string.format("%s (%d-%d)%s", info.name, info.low, info.high, flags[id] and (" - " .. flags[id]) or ""))
+    end
+end
+
+local HELP = {
+    "/sights - show or hide the tour",
+    "/sights visits 1-3 - how many trips a zone may take",
+    "/sights variety 0-1 - 0 sticks to the best zone, 1 wanders more",
+    "/sights dungeons - list dungeons with quests for you",
+    "/sights dungeon <name> once|range|off - plan around a dungeon",
+    "/sights skip - move on from the current zone",
+}
+
+SLASH_SIGHTSEER1 = "/sightseer"
+SLASH_SIGHTSEER2 = "/sights"
+SlashCmdList.SIGHTSEER = function(input)
+    if not Game.Catalog() then
+        say("QuestieDB isn't loaded, so there's nothing to plan with.")
+        return
+    end
+    local command, rest = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    command = command:lower()
+    local settings = charDB().settings
+    if command == "" then
+        ns.Panel.Toggle()
+    elseif command == "visits" then
+        local n = tonumber(rest)
+        if not n or n < 1 or n > 3 then return say("visits must be 1, 2 or 3") end
+        settings.visitsPerZone = math.floor(n)
+        say("Zones may take " .. settings.visitsPerZone .. " visit(s).")
+        Game.Replan()
+    elseif command == "variety" then
+        local v = tonumber(rest)
+        if not v or v < 0 or v > 1 then return say("variety must be between 0 and 1") end
+        settings.variety = v
+        say("Variety set to " .. v .. ".")
+        Game.Replan()
+    elseif command == "dungeons" then
+        listDungeons()
+    elseif command == "dungeon" then
+        local name, mode = rest:match("^(.-)%s+(%a+)$")
+        mode = mode and mode:lower()
+        if not name or (mode ~= "once" and mode ~= "range" and mode ~= "off") then
+            return say("usage: /sights dungeon <name> once|range|off")
+        end
+        local id = findDungeon(name)
+        if not id then return say("No dungeon with quests for you matches \"" .. name .. "\".") end
+        settings.dungeons[id] = mode ~= "off" and mode or nil
+        say(catalog.dungeons[id].name .. ": " .. mode .. ".")
+        Game.Replan()
+    elseif command == "skip" then
+        charDB().currentZone = nil
+        say("Moving on; the next zone is picked fresh.")
+        Game.Replan()
+    else
+        for _, line in ipairs(HELP) do say(line) end
+    end
+end
+
+local frame = CreateFrame("Frame")
+frame:SetScript("OnEvent", function(self, event, ...)
+    if self[event] then self[event](self, ...) end
+end)
+frame:RegisterEvent("QUEST_TURNED_IN")
+frame:RegisterEvent("PLAYER_LEVEL_UP")
+frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+
+function frame:QUEST_TURNED_IN(questId)
+    turnedIn[questId] = true
+    queueRefresh()
+end
+
+function frame:PLAYER_LEVEL_UP()
+    queueRefresh()
+end
+
+function frame:ZONE_CHANGED_NEW_AREA()
+    queueRefresh()
+end

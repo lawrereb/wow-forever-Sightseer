@@ -341,7 +341,7 @@ function Tour.Plan(catalog, options)
     end
 
     -- A new character starts in their race's starting zone.
-    if not options.currentZone and not options.position and state.level <= 5 then
+    if not options.currentZone and state.level <= 5 then
         local home = Geography.startZone[catalog.character.raceId]
         if home and #availableIn(home) > 0 then options.currentZone = home end
     end

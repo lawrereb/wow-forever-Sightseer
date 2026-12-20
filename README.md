@@ -1,0 +1,69 @@
+# Sightseer
+
+A WoW: Forever addon that plans each character's 1–60 levelling as a tour of whole zones. Two characters of the same race and class take different routes, class quests are fitted in as short detours, and dungeons you flag are planned around.
+
+Status: planner works offline against real QuestieDB Forever data; the in-game layer loads and runs against stubbed WoW functions but has **not been run in the game yet**.
+
+## How it plans
+
+1. **Catalog** (`Planner/Catalog.lua`): reads every quest from QuestieDB and keeps the ones this character can do (race and class masks, quest giver faction). It leaves out repeatables, breadcrumbs, profession, reputation and spell-gated quests, holiday and other sorted quests, raids and battlegrounds, reward claims (level-60 quests open at level 1), and **bonus quests**: the Stormwind library book hand-ins from Garion Wendell and Jennea Cannon. Those are credited if you do them, never planned. Each quest gets a zone:
+   - ordinary quests: the zone QuestieDB files them under (sub-zones folded into their parent);
+   - city quests: done from the zone outside the gates, unless the work is elsewhere, in which case they belong to that zone or dungeon; if the work can't be located they're dropped;
+   - class quests: the zone the objectives are in;
+   - dungeon quests: kept per dungeon, picked up from the quest giver's zone.
+2. **Tour** (`Planner/Tour.lua`): simulates levelling. At each step it scores every zone and picks the next one, then does every quest there until nothing is left that the character can take. Scores weigh:
+   - how much of the zone a visit could finish now (a quick look-ahead that levels you up as it goes) against how much would be grey;
+   - zones about to go grey get pushed up, so big zones like The Barrens aren't skipped for good;
+   - travel (zone borders, boats);
+   - due class quests and flagged-dungeon pickups in the zone;
+   - a penalty for repeating a zone-to-zone step your other characters' tours took. Funnels stay; only the real choices vary.
+
+   The pick is a seeded softmax over zones close to the best score, seeded by character name and realm. Same character, same tour; different character, different tour.
+3. **Class detours**: class quests that have waited two levels become a short trip of at most two zones, all within two borders. Farther or grey ones wait until the tour passes nearby.
+4. **Dungeons**: `once` plans one run at the dungeon's best level with whatever quests are open then. `range` runs it again whenever new quests are open and waiting two more levels wouldn't add any, at least three levels apart. Pickups are collected during zone visits; ones missed show as detours.
+
+XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still pay half), plus kill XP at 50% of quest XP and 40% of a level per dungeon run.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| visits per zone | 1 | 1–3. With 1, a zone is done in one go and anything still too high when you leave is skipped. |
+| variety | 0.5 | 0 always takes the best-scoring zone; 1 wanders more among good options. |
+| dungeons | none | per dungeon: `once` or `range`. |
+
+## In game
+
+```text
+/sights                                  show or hide the tour
+/sights visits 1-3
+/sights variety 0-1
+/sights dungeons                         list dungeons with quests for you
+/sights dungeon <name> once|range|off
+/sights skip                             move on from the current zone
+```
+
+The panel shows the current zone's quests (done, in log, to do), dungeon pickups and detours, then the stops after it. The first zone stays the current stop until it has nothing left, so the tour doesn't flip while you're in it.
+
+Requires the QuestieDB addon (Questie itself is optional).
+
+## Offline tools
+
+Need a QuestieDB checkout in `.sources/QuestieDB` (`git clone https://github.com/Questie/QuestieDB.git .sources/QuestieDB`) and Lua 5.1.
+
+```text
+tools/plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=718:range [--verbose=1]
+TOOL=test tools/plan.sh      planner checks (every race start, visit limits, determinism, dungeons)
+TOOL=smoke tools/plan.sh     loads the addon in TOC order against stubbed WoW functions
+TOOL=classq tools/plan.sh    lists a character's class quests and where they send you
+NAME=Elsa RACE=1 CLASS=MAGE FACTION=Alliance WATCH=40 TOOL=debug tools/plan.sh   zone scores at each choice
+```
+
+## Known gaps and assumptions
+
+- **Untested in game.** Panel layout and the event-driven refresh are unverified.
+- **Zephras Isle** is open to every race in QuestieDB's data, so non-Skyborne characters get it as a level 12–16 stop. Needs confirming that they can actually get there.
+- **Forever-only zones** (Riverglades, Shen'dralas, Zephras Isle, Darkspear Islands) have no hand-written neighbours yet, so travel to them is costed neutrally.
+- **Level curve** is the Classic one; check against `UnitXPMax` in game.
+- **Within a zone** quests are ordered nearest-first from the quest giver, one quest at a time; batching accepts and turn-ins is not done yet.
+- No map pins or waypoints yet.

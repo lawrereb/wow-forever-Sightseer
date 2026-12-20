@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: Sightseer
+## Notes: Leveling tours that differ per character: whole zones, varied routes, dungeons you pick.
+## Author: Rebecca Lawrence
+## Version: 0.1.0
+## Dependencies: QuestieDB
+## SavedVariables: SightseerDB
+## SavedVariablesPerCharacter: SightseerCharDB
+
+Core.lua
+Planner\Util.lua
+Planner\Geography.lua
+Planner\XP.lua
+Planner\Catalog.lua
+Planner\Tour.lua
+Game.lua
+Panel.lua
