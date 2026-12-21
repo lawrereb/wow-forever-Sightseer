@@ -221,6 +221,119 @@ do
     check(pointers > 0, "zone changes come with a pointer")
 end
 
+-- "Where to next?" picks.
+do
+    local Next, XP, Geography = ns.Next, ns.XP, ns.Geography
+    -- A character part-way through: everything well below their level done.
+    local function stateFor(c, level, position)
+        local done = {}
+        for id, q in pairs(c.quests) do if q.level < level - 2 then done[id] = true end end
+        return { level = level, xp = 0, done = done, position = position, settings = { variety = 0.5 } }
+    end
+    for _, ch in ipairs(characters) do
+        local c = Catalog.Build(L, ch)
+        for _, level in ipairs({ 12, 20, 30, 40, 50 }) do
+            local state = stateFor(c, level, Geography.capital[ch.faction])
+            local seen, n, viable = {}, 0, 0
+            for seed = 1, 8 do
+                state.seed = seed
+                local r = Next.Pick(c, state)
+                viable = r.viable
+                if r.pick then
+                    n = n + 1
+                    seen[r.pick.zone] = true
+                    local p = r.pick
+                    check(p.viable and p.greyShare <= Next.MAX_GREY_SHARE,
+                        string.format("%s L%d pick %d is viable", ch.classToken, level, p.zone))
+                    for _, id in ipairs(p.quests) do
+                        local q = c.quests[id]
+                        check(not q.faction or q.faction == ch.faction, "picks hold only your faction's quests")
+                    end
+                end
+            end
+            check(n == 8, string.format("%s L%d always gets a pick (%d/8, %d viable)", ch.classToken, level, n, viable))
+            local distinct = 0
+            for _ in pairs(seen) do distinct = distinct + 1 end
+            check(distinct >= math.min(3, viable), string.format("%s L%d picks vary (%d zones over 8 clicks)", ch.classToken, level, distinct))
+        end
+    end
+
+    -- Travel only breaks ties: from Durotar at 12, zones across the sea still come up.
+    local orc = Catalog.Build(L, { raceId = 2, classToken = "WARRIOR", faction = "Horde" })
+    local state = stateFor(orc, 12, 14)
+    local far = 0
+    for seed = 1, 40 do
+        state.seed = seed
+        local r = Next.Pick(orc, state)
+        if r.pick and Geography.TravelCost(14, r.pick.zone) >= 3 then far = far + 1 end
+    end
+    check(far >= 4, "far zones still get picked from Durotar (" .. far .. "/40)")
+
+    -- Clicking again passes over rejected zones.
+    state.seed = 1
+    local first = Next.Pick(orc, state).pick.zone
+    state.rejected = { [first] = true }
+    for seed = 1, 10 do
+        state.seed = seed
+        local r = Next.Pick(orc, state)
+        check(r.pick and r.pick.zone ~= first, "a passed-over zone isn't picked again")
+    end
+    state.rejected = nil
+
+    -- Class quests pull picks toward them: the same character with and without an open class
+    -- quest chain, counting picks in or next to the class quests' zones.
+    local function nearClass(c, st)
+        local soon = Next.ClassQuestsSoon(c, st)
+        local zones = {}
+        for _, q in ipairs(soon) do zones[q.zone] = true end
+        local near = 0
+        for seed = 1, 40 do
+            st.seed = seed
+            local r = Next.Pick(c, st)
+            if r.pick then
+                local z = r.pick.zone
+                local hit = zones[z]
+                for cz in pairs(zones) do if Geography.AreNeighbours(z, cz) then hit = true end end
+                if hit then near = near + 1 end
+            end
+        end
+        return near, #soon
+    end
+    local pulled, without = 0, 0
+    for _, ch in ipairs(characters) do
+        local c = Catalog.Build(L, ch)
+        for _, level in ipairs({ 10, 20, 30 }) do
+            local st = stateFor(c, level, Geography.capital[ch.faction])
+            local soon = Next.ClassQuestsSoon(c, st)
+            if #soon > 0 then
+                local withNear = nearClass(c, st)
+                -- Same state with the class quests done: which zones would it pick then?
+                local zones = {}
+                for _, q in ipairs(soon) do zones[q.zone] = true end
+                local st2 = stateFor(c, level, Geography.capital[ch.faction])
+                for _, q in pairs(c.quests) do if q.kind == "class" then st2.done[q.id] = true end end
+                local near2 = 0
+                for seed = 1, 40 do
+                    st2.seed = seed
+                    local r = Next.Pick(c, st2)
+                    if r.pick then
+                        local z, hit = r.pick.zone, zones[r.pick.zone]
+                        for cz in pairs(zones) do if Geography.AreNeighbours(z, cz) then hit = true end end
+                        if hit then near2 = near2 + 1 end
+                    end
+                end
+                pulled, without = pulled + withNear, without + near2
+            end
+        end
+    end
+    check(pulled > without * 1.15, string.format("open class quests pull picks toward them (%d near vs %d without)", pulled, without))
+
+    -- New characters do their own starting zone first.
+    local fresh = { level = 1, xp = 0, done = {}, position = 14, settings = {}, seed = 3 }
+    local r = Next.Pick(orc, fresh)
+    check(r.pick and r.pick.zone == Geography.startZone[2], "a new orc's first pick is their own starting zone")
+end
+
 -- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
 local firsts = {}
 local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done

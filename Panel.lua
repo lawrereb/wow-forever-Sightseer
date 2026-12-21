@@ -1,6 +1,6 @@
 local addonName, ns = ...
 
--- The tour window: the current zone with its quests, then the stops after it.
+-- The Sightseer window: what's left where you stand, and "where to next?" with its pick.
 local Panel = {}
 ns.Panel = Panel
 
@@ -10,74 +10,66 @@ local frame, text
 Panel.controls = {}
 
 local DONE, ACTIVE, TODO = "|cff66cc66done|r", "|cffffd200in log|r", "|cff999999to do|r"
+local GREY = "|cff999999"
 
 local function questName(id)
     return ns.LibQuestieDB.Quest.name(id) or ("quest " .. id)
 end
 
-function Panel.StopTitle(stop, catalog)
-    local Game = ns.Game
-    if stop.kind == "zone" then
-        local title = Game.ZoneName(stop.zone)
-        if stop.resumed then
-            title = title .. " (continued)"
-        elseif stop.visit > 1 then
-            title = title .. " (visit " .. stop.visit .. ")"
-        end
-        return title
-    elseif stop.kind == "dungeon" then
-        local title = "Dungeon: " .. catalog.dungeons[stop.dungeon].name
-        if stop.farm then title = title .. " (farm run " .. stop.run .. ")" end
-        return title
-    elseif stop.kind == "class" then
-        local zones = {}
-        for _, z in ipairs(stop.zones) do zones[#zones + 1] = Game.ZoneName(z) end
-        return "Class quests: " .. table.concat(zones, ", ")
-    end
-    return "No quests left: grind to the next zone"
+local function status(id)
+    if C_QuestLog.IsQuestFlaggedCompleted(id) then return DONE end
+    return C_QuestLog.IsOnQuest(id) and ACTIVE or TODO
 end
 
 local function render()
-    local plan, catalog = ns.Game.Plan(), ns.Game.Catalog()
-    if not plan or not catalog then
-        text:SetText("Nothing planned yet.")
+    local Game, catalog = ns.Game, ns.Game.Catalog()
+    if not catalog then
+        text:SetText("QuestieDB isn't loaded, so there's nothing to plan with.")
         return
     end
     local lines = {}
-    local first = plan.stops[1]
-    if first then
-        lines[#lines + 1] = string.format("|cffffd200Now:|r %s  (level %.1f to %.1f)", Panel.StopTitle(first, catalog),
-            first.arrive, first.leave or first.arrive)
-        for _, id in ipairs(first.quests or {}) do
-            local status = C_QuestLog.IsOnQuest(id) and ACTIVE or TODO
-            if C_QuestLog.IsQuestFlaggedCompleted(id) then status = DONE end
-            local line = "   " .. status .. "  " .. questName(id)
-            -- Class quests done from here in the zone next door.
-            local errandZone = first.errands and first.errands[id]
-            if errandZone then line = line .. "  |cff999999(class quest, " .. ns.Game.ZoneName(errandZone) .. ")|r" end
-            lines[#lines + 1] = line
+    local add = function(line) lines[#lines + 1] = line end
+
+    local zone, here = Game.Here()
+    if zone then
+        add(string.format("|cffffd200Here:|r %s, %d quest%s left for you", Game.ZoneName(zone), #here, #here == 1 and "" or "s"))
+        for i, q in ipairs(here) do
+            if i > 12 then
+                add(GREY .. "   and " .. (#here - 12) .. " more|r")
+                break
+            end
+            local line = "   " .. status(q.id) .. "  " .. questName(q.id)
+            if q.kind == "class" then line = line .. "  " .. GREY .. "(class quest)|r" end
+            add(line)
         end
-        for _, id in ipairs(first.pickups or {}) do
-            lines[#lines + 1] = "   |cff7fbfffpick up for a dungeon|r  " .. (ns.Game.PickupText(id) or questName(id))
-        end
-        for _, id in ipairs(first.detours or {}) do
-            lines[#lines + 1] = "   |cff7fbfffdetour to pick up|r  " .. (ns.Game.PickupText(id) or questName(id))
-        end
-        -- Where the tour goes next and how to get into it, like a call-to-arms board.
-        local nextStop = plan.stops[2]
-        if nextStop then
-            lines[#lines + 1] = " "
-            lines[#lines + 1] = "|cffffd200Next:|r " .. Panel.StopTitle(nextStop, catalog)
-            local pointer = nextStop.kind == "zone" and not nextStop.resumed and ns.Game.PointerText(nextStop)
-            if pointer then lines[#lines + 1] = "   " .. pointer end
-        end
-        lines[#lines + 1] = " "
+        add(" ")
     end
-    lines[#lines + 1] = "|cffffd200Then:|r"
-    for i = 2, #plan.stops do
-        local stop = plan.stops[i]
-        lines[#lines + 1] = string.format("   %.0f-%.0f  %s  (%d quests)", stop.arrive, stop.leave or stop.arrive,
-            Panel.StopTitle(stop, catalog), #(stop.quests or {}))
+
+    local result, pick = Game.Suggestion(), Game.Suggestion() and Game.Suggestion().pick
+    if not pick then
+        add("|cffffd200Where to next?|r")
+        add(result and "   No zone suits your level right now. Grind a little, or try again." or
+            "   Click the button above for a pick. Click again for another.")
+    else
+        add(string.format("|cffffd200Next:|r %s  " .. GREY .. "(%d quests, about level %.0f to %.0f)|r",
+            Game.ZoneName(pick.zone), #pick.quests, pick.arrive or 0, pick.leave or 0))
+        local pointer = Game.PointerText(pick.first)
+        if pointer then add("   " .. pointer) end
+        for _, id in ipairs(pick.errands) do
+            local q = catalog.quests[id]
+            add("   |cff7fbfffclass quest nearby|r  " .. questName(id) .. "  " .. GREY .. "(" .. Game.ZoneName(q.zone) .. ")|r")
+        end
+        for _, id in ipairs(pick.pickups) do
+            add("   |cff7fbfffpick up for a dungeon|r  " .. (Game.PickupText(id) or questName(id)))
+        end
+        for _, id in ipairs(pick.runs) do
+            add("   |cff7fbfffdungeon at its level|r  " .. catalog.dungeons[id].name)
+        end
+        if result.others and #result.others > 0 then
+            local names = {}
+            for _, o in ipairs(result.others) do names[#names + 1] = Game.ZoneName(o.zone) end
+            add(GREY .. "   Also good: " .. table.concat(names, ", ") .. " (" .. result.viable .. " zones fit)|r")
+        end
     end
     text:SetText(table.concat(lines, "\n"))
     frame.scroll:GetScrollChild():SetHeight(text:GetStringHeight() + 20)
@@ -96,6 +88,12 @@ local function build()
     frame.TitleText:SetText("Sightseer")
     tinsert(UISpecialFrames, "SightseerFrame")
 
+    local nextButton = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    nextButton:SetSize(130, 22)
+    nextButton:SetPoint("TOPLEFT", 12, -28)
+    nextButton:SetText("Where to next?")
+    nextButton:SetScript("OnClick", function() ns.Game.WhereNext() end)
+
     local options = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     options:SetSize(80, 20)
     options:SetPoint("TOPRIGHT", -30, -3)
@@ -103,7 +101,7 @@ local function build()
     options:SetScript("OnClick", function() ns.Options.Open() end)
 
     local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 12, -32)
+    scroll:SetPoint("TOPLEFT", 12, -56)
     scroll:SetPoint("BOTTOMRIGHT", -32, 12)
     local child = CreateFrame("Frame", nil, scroll)
     child:SetSize(410, 10)
@@ -117,6 +115,7 @@ local function build()
     text:SetJustifyV("TOP")
     frame:Hide()
     Panel.controls.frame, Panel.controls.text, Panel.controls.settingsButton = frame, text, options
+    Panel.controls.next = nextButton
 end
 
 function Panel.IsShown()
@@ -127,7 +126,7 @@ function Panel.Refresh()
     if frame and frame:IsShown() then render() end
 end
 
--- Shows the window without replanning, for commands that have just made their own plan.
+-- Shows the window as it is, for commands that have just picked.
 function Panel.Show()
     if not frame then build() end
     frame:Show()
@@ -140,7 +139,7 @@ function Panel.Toggle()
         frame:Hide()
     else
         frame:Show()
-        ns.Game.Replan()
+        ns.Game.Refresh()
         render()
     end
 end

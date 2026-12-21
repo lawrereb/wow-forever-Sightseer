@@ -1,13 +1,15 @@
 local addonName, ns = ...
 
 -- Everything that talks to the game: who the character is, what they've done, saved settings,
--- events and the slash command. The planner itself never touches the WoW API.
+-- "where to next?", events and the slash command. The planner itself never touches the WoW API.
 local Game = {}
 ns.Game = Game
 
-local Util, Tour = ns.Util, ns.Tour
+local Util, Next = ns.Util, ns.Next
 
-local catalog, plan
+local catalog
+local suggestion          -- the latest "where to next?" result: { pick, others, viable }
+local hereCount           -- open quests left where the character stands, for the move-on toast
 local turnedIn = {}
 local refreshQueued = false
 
@@ -89,7 +91,7 @@ local function completedQuests()
     return done
 end
 
--- Zone-to-zone steps other characters' tours took, so this one can avoid copying them.
+-- Zone-to-zone moves other characters made, so this one can avoid copying them.
 local function patternMemory()
     local memory, me = {}, charKey()
     for key, tour in pairs(accountDB().tours) do
@@ -124,45 +126,122 @@ function Game.SetSkybornePack(owned)
     if Game.IsSkyborne() then owned = true end
     accountDB().skybornePack = owned and true or false
     catalog = nil
-    Game.Replan()
+    suggestion = nil
+    Game.Refresh()
 end
 
--- One line on what the plan does with a dungeon, so flagging one always gets an answer.
+-- What the pickers and panels need to know about the character right now.
+local function currentState()
+    local db = charDB()
+    local settings = {}
+    for k, v in pairs(db.settings) do settings[k] = v end
+    settings.patternMemory = patternMemory()
+    db.rejected = db.rejected or {}
+    return {
+        level = UnitLevel("player"),
+        xp = UnitXP("player"),
+        done = completedQuests(),
+        position = Game.CurrentZone(),
+        settings = settings,
+        rejected = db.rejected,
+        offered = db.offered or {},
+        seed = Util.HashString(charKey() .. "#" .. (db.clicks or 0)),
+    }
+end
+Game.State = currentState
+
+function Game.Suggestion()
+    return suggestion
+end
+
+-- What's left for you where you stand.
+function Game.Here()
+    if not Game.Catalog() then return nil, {} end
+    local state = currentState()
+    if not state.position then return nil, {} end
+    return state.position, Next.Here(catalog, state, state.position)
+end
+
+-- Re-judges the saved pick (levels, errands and pointers change as you quest) without picking
+-- a new one, and updates the windows.
+function Game.Refresh()
+    if not Game.Catalog() then return end
+    local db = charDB()
+    if db.next then
+        local state = currentState()
+        if state.position == db.next then
+            -- You've arrived: the pick is now "here", and the next click starts a fresh round.
+            db.rejected = {}
+        end
+        local info = Next.Evaluate(catalog, db.next, state)
+        suggestion = suggestion or { others = {}, viable = 1 }
+        suggestion.pick = info
+    end
+    if ns.Panel then ns.Panel.Refresh() end
+    if ns.Options then ns.Options.Refresh() end
+end
+
+-- "Where to next?": a new pick. Clicking again passes over the last pick and the zone you're in;
+-- once every viable zone has been passed over, the round starts again.
+function Game.WhereNext()
+    if not Game.Catalog() or InCombatLockdown() then return suggestion end
+    local db = charDB()
+    db.clicks = (db.clicks or 0) + 1
+    db.rejected = db.rejected or {}
+    if db.next then db.rejected[db.next] = true end
+    local state = currentState()
+    local result = Next.Pick(catalog, state)
+    if not result.pick and next(db.rejected) then
+        db.rejected = {}
+        state = currentState()
+        result = Next.Pick(catalog, state)
+    end
+    suggestion = result
+    db.next = result.pick and result.pick.zone or nil
+    if db.next and state.position then
+        -- Remember the move so other characters' picks lean away from it.
+        local tour = accountDB().tours[charKey()] or {}
+        tour.transitions = tour.transitions or {}
+        table.insert(tour.transitions, state.position .. ">" .. db.next)
+        while #tour.transitions > 40 do table.remove(tour.transitions, 1) end
+        accountDB().tours[charKey()] = tour
+    end
+    if ns.Panel then ns.Panel.Refresh() end
+    if ns.Options then ns.Options.Refresh() end
+    return result
+end
+
+-- One line on a flagged dungeon, so flagging one always gets an answer.
 function Game.DescribeDungeon(id)
     local info, mode = catalog.dungeons[id], charDB().settings.dungeons[id]
     if not mode then return info.name .. ": off." end
-    local runs, first = 0, nil
-    for i, stop in ipairs(plan and plan.stops or {}) do
-        if stop.kind == "dungeon" and stop.dungeon == id then
-            runs = runs + 1
-            first = first or { index = i, level = stop.arrive }
-        end
+    local level = UnitLevel("player")
+    local XP = ns.XP
+    if info.level <= XP.GreyLevel(level) then
+        return string.format("%s: %s, but it's grey for you now.", info.name, mode)
     end
-    if runs == 0 then
-        return string.format("%s: %s, but it's grey for you, so no runs are planned.", info.name, mode)
-    end
-    local when = first.index == 1 and "now" or string.format("at about level %.0f (stop %d)", first.level, first.index)
     if mode == "farm" then
-        return string.format("%s: farm, %d runs planned, the first %s.", info.name, runs, when)
+        if ns.Tour.Farming(info, level) then
+            return string.format("%s: farm. It's in range now; zones near it get a nudge.", info.name)
+        end
+        return string.format("%s: farm, from about level %d.", info.name, info.low - 1)
     end
-    return string.format("%s: once, planned %s.", info.name, when)
+    if level >= info.best - 1 then
+        return string.format("%s: once. It's at its level now.", info.name)
+    end
+    return string.format("%s: once, best at about level %d. Pick up its quests on the way (see settings).",
+        info.name, info.best)
 end
 
--- A new route: the next draw of this character's seed, planned fresh from the capital.
-function Game.NewPlan()
-    local db = charDB()
-    db.reroll = (db.reroll or 0) + 1
-    Game.Replan("fresh")
-end
-
--- Changing a dungeon flag redraws the whole route around it, from where you stand.
+-- Changing a dungeon flag re-picks around it.
 function Game.SetDungeonMode(id, mode)
     charDB().settings.dungeons[id] = mode
-    Game.Replan("rebuild")
+    if charDB().next then Game.WhereNext() else Game.Refresh() end
 end
 
--- How to get into a stop's zone, for the tour window and the move-on toast.
+-- How to get into a zone, for the tour window and the move-on toast. Takes a simulated stop.
 function Game.PointerText(stop)
+    if not stop then return nil end
     local name = function(id) return ns.LibQuestieDB.Quest.name(id) or ("quest " .. id) end
     local function at(zone, x, y)
         if x and y then return string.format("%s (%.0f, %.0f)", Game.ZoneName(zone), x, y) end
@@ -181,7 +260,7 @@ function Game.PointerText(stop)
     end
 end
 
--- Where to pick up a flagged dungeon's quests, and at what level.
+-- Where to pick up a dungeon's quest, and at what level.
 function Game.PickupText(id)
     local q = catalog.quests[id]
     if not q then return nil end
@@ -191,63 +270,42 @@ function Game.PickupText(id)
         catalog.GiverName(q.giver) or "?", where, q.req)
 end
 
-function Game.Plan()
-    return plan
+-- A flagged dungeon's quests you haven't done and can still get (now or later), by level.
+function Game.DungeonQuests(id)
+    local done, list = completedQuests(), {}
+    for _, q in ipairs(catalog.byDungeon[id] or {}) do
+        if not done[q.id] and not (q.maxLevel and UnitLevel("player") > q.maxLevel) then list[#list + 1] = q end
+    end
+    table.sort(list, function(a, b)
+        if a.req ~= b.req then return a.req < b.req end
+        return a.id < b.id
+    end)
+    return list
 end
 
--- mode:
---   nil       normal: from where you stand, keeping the zone you're part-way through.
---   "rebuild" from where you stand, but the whole route is redrawn (e.g. after a dungeon flag).
---   "fresh"   from your level and finished quests only, setting out from the faction capital
---             (also accepts true), so alts in the same spot don't get pulled the same way.
--- reason "event" marks replans after turn-ins and level-ups, which can raise the move-on toast.
-function Game.Replan(mode, reason)
-    if not Game.Catalog() or InCombatLockdown() then return plan end
-    local fresh = mode == true or mode == "fresh"
-    local rebuild = fresh or mode == "rebuild"
-    local db = charDB()
-    local before = db.currentZone
-    local settings = {}
-    for k, v in pairs(db.settings) do settings[k] = v end
-    settings.patternMemory = patternMemory()
-    plan = Tour.Plan(catalog, {
-        level = UnitLevel("player"),
-        xp = UnitXP("player"),
-        done = completedQuests(),
-        -- Each reroll gives the character a new seed, so a fresh plan can be redrawn.
-        seed = Util.HashString(charKey() .. "#" .. (db.reroll or 0)),
-        position = fresh and ns.Geography.capital[catalog.character.faction] or Game.CurrentZone(),
-        currentZone = not rebuild and db.currentZone or nil,
-        settings = settings,
-    })
-    -- Keep the first zone as the current stop so the tour doesn't flip while you're in it.
-    db.currentZone = nil
-    for _, stop in ipairs(plan.stops) do
-        if stop.kind == "zone" then
-            db.currentZone = stop.zone
-            break
+-- After turn-ins and level-ups: refresh, and when the zone you're in has nothing left for you,
+-- pick the next one and (if wanted) pop up the toast.
+local function afterProgress()
+    local zone, here = Game.Here()
+    local before = hereCount
+    hereCount = #here
+    if zone and before and before > 0 and hereCount == 0 then
+        local result = Game.WhereNext()
+        if result.pick and charDB().settings.toast ~= false and ns.Toast then
+            ns.Toast.MoveOn(zone, result.pick)
         end
+        return
     end
-    accountDB().tours[charKey()] = { transitions = plan.transitions }
-    -- The zone you were in is done when the tour has moved its first stop elsewhere.
-    if reason == "event" and before and plan.stops[1] and plan.stops[1].zone ~= before
-        and db.settings.toast ~= false and ns.Toast then
-        ns.Toast.MoveOn(before, plan.stops[1])
-    end
-    if ns.Panel then ns.Panel.Refresh() end
-    if ns.Options then ns.Options.Refresh() end
-    return plan
+    Game.Refresh()
 end
 
+local refreshQueued = false
 local function queueRefresh()
     if refreshQueued then return end
     refreshQueued = true
     C_Timer.After(1, function()
         refreshQueued = false
-        -- Replan when the window is open, or in the background when the move-on toast is wanted.
-        if (ns.Panel and ns.Panel.IsShown()) or charDB().settings.toast ~= false then
-            Game.Replan(nil, "event")
-        end
+        afterProgress()
     end)
 end
 
@@ -273,18 +331,16 @@ local function listDungeons()
 end
 
 local HELP = {
-    "/sights - show or hide the tour",
-    "/sights visits 1-3 - how many trips a zone may take",
+    "/sights - show or hide the Sightseer window",
+    "/sights next - where to next? (again for another pick)",
     "/sights variety 0-1 - 0 sticks to the best zone, 1 wanders more",
     "/sights dungeons - list dungeons and their mob levels",
-    "/sights dungeon <name> once - one run, timed for its quests",
-    "/sights dungeon <name> farm - a run every stop until it's grey for you",
-    "/sights dungeon <name> off - stop planning it (e.g. you got your drops)",
+    "/sights dungeon <name> once - one run, at its level",
+    "/sights dungeon <name> farm - keep running it while it's at least green",
+    "/sights dungeon <name> off - stop (e.g. you got your drops)",
     "/sights options - open the settings window",
-    "/sights skyborne on|off - whether you own the Skyborne Heroic Pack (lets other races tour Zephras Isle)",
-    "/sights skip - move on from the current zone",
-    "/sights new - a new route from your level and finished quests, setting out from your capital",
-    "/sights toast on|off - a pop-up when it's time to move to the next zone",
+    "/sights skyborne on|off - whether you own the Skyborne Heroic Pack (lets other races visit Zephras Isle)",
+    "/sights toast on|off - a pop-up when the zone you're in is done",
     "/sights minimap on|off - show or hide the minimap button",
 }
 
@@ -300,18 +356,20 @@ SlashCmdList.SIGHTSEER = function(input)
     local settings = charDB().settings
     if command == "" then
         ns.Panel.Toggle()
-    elseif command == "visits" then
-        local n = tonumber(rest)
-        if not n or n < 1 or n > 3 then return say("visits must be 1, 2 or 3") end
-        settings.visitsPerZone = math.floor(n)
-        say("Zones may take " .. settings.visitsPerZone .. " visit(s).")
-        Game.Replan()
+    elseif command == "next" then
+        local result = Game.WhereNext()
+        if result.pick then
+            say("Next: " .. Game.ZoneName(result.pick.zone) .. ". " .. (Game.PointerText(result.pick.first) or ""))
+        else
+            say("No zone suits your level right now.")
+        end
+        ns.Panel.Show()
     elseif command == "variety" then
         local v = tonumber(rest)
         if not v or v < 0 or v > 1 then return say("variety must be between 0 and 1") end
         settings.variety = v
         say("Variety set to " .. v .. ".")
-        Game.Replan()
+        Game.Refresh()
     elseif command == "dungeons" then
         listDungeons()
     elseif command == "dungeon" then
@@ -333,13 +391,9 @@ SlashCmdList.SIGHTSEER = function(input)
             return say("This character is Skyborne, so the pack is owned.")
         end
         Game.SetSkybornePack(rest == "on")
-        say("Skyborne Heroic Pack: " .. (rest == "on" and "owned. Zephras Isle can be a tour stop." or "not owned. Zephras Isle is left out."))
+        say("Skyborne Heroic Pack: " .. (rest == "on" and "owned. Zephras Isle can come up." or "not owned. Zephras Isle is left out."))
     elseif command == "options" or command == "config" or command == "settings" then
         ns.Options.Open()
-    elseif command == "new" or command == "reroll" or command == "fresh" then
-        Game.NewPlan()
-        say("New plan (draw " .. charDB().reroll .. "), from your level and finished quests.")
-        ns.Panel.Show()
     elseif command == "toast" then
         rest = rest:lower()
         if rest ~= "on" and rest ~= "off" then
@@ -355,10 +409,6 @@ SlashCmdList.SIGHTSEER = function(input)
         end
         ns.Minimap.SetShown(rest == "on")
         say("Minimap button " .. rest .. ".")
-    elseif command == "skip" then
-        charDB().currentZone = nil
-        say("Moving on; the next zone is picked fresh.")
-        Game.Replan()
     else
         for _, line in ipairs(HELP) do say(line) end
     end
@@ -368,9 +418,18 @@ local frame = CreateFrame("Frame")
 frame:SetScript("OnEvent", function(self, event, ...)
     if self[event] then self[event](self, ...) end
 end)
+frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("QUEST_TURNED_IN")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+
+function frame:PLAYER_LOGIN()
+    -- Start counting what's left here, so finishing the zone can be noticed.
+    if Game.Catalog() then
+        local _, here = Game.Here()
+        hereCount = #here
+    end
+end
 
 function frame:QUEST_TURNED_IN(questId)
     turnedIn[questId] = true
@@ -382,5 +441,7 @@ function frame:PLAYER_LEVEL_UP()
 end
 
 function frame:ZONE_CHANGED_NEW_AREA()
+    local _, here = Game.Here()
+    hereCount = #here
     queueRefresh()
 end

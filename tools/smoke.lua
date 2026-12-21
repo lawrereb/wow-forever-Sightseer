@@ -25,7 +25,7 @@ UnitFullName = function() return "Shaamon", nil end
 UnitClass = function() return "Warrior", "WARRIOR" end
 UnitRace = function() return "Tauren", "Tauren", 6 end
 UnitFactionGroup = function() return "Horde" end
-UnitLevel = function() return tonumber(os.getenv("LEVEL") or 1) end
+UnitLevel = function() return tonumber(os.getenv("LEVEL") or 12) end
 UnitXP = function() return 0 end
 InCombatLockdown = function() return false end
 C_Map = { GetBestMapForUnit = function() return 1412 end, GetAreaInfo = function(id) return "Area" .. id end }
@@ -65,32 +65,52 @@ end
 FakeUI.FireEvent("PLAYER_LOGIN")
 local slash = SlashCmdList.SIGHTSEER
 
--- Slash commands and the tour window.
+-- Slash commands.
 slash("help")
 check(said("/sights options"), "help lists the options command")
+check(said("/sights next"), "help lists the next command")
+check(not said("visits"), "help no longer mentions visits per zone")
 slash("dungeons")
 check(said("Scarlet Monastery: Cathedral"), "dungeon list includes the SM wings")
 slash("dungeon scarlet farm")
-check(said("Scarlet Monastery: Cathedral: farm, %d+ runs planned") or said("Scarlet Monastery: %a+: farm, %d+ runs planned"),
-    "flagging a dungeon says where its runs landed")
+check(said("Scarlet Monastery: %a+: farm"), "flagging a dungeon answers")
 slash("dungeon ragefire once")
-check(said("Ragefire Chasm: once, but it's grey for you"), "a grey dungeon says no runs are planned")
+check(said("Ragefire Chasm: once"), "a once flag answers")
 slash("dungeon nosuchplace farm")
 check(said("No dungeon matches"), "unknown dungeon is reported")
-slash("visits 2")
+
+-- The window: what's left here, then "where to next?".
 slash("")
 local panel = ns.Panel.controls
-check(State(panel.frame).shown, "tour window opens")
-check(State(panel.frame.TitleText).text == "Sightseer", "tour window has its title")
+check(State(panel.frame).shown, "window opens")
+check(State(panel.frame.TitleText).text == "Sightseer", "window has its title")
 local panelText = State(panel.text).text or ""
-check(panelText:find("Now:"), "tour window shows the current stop")
-printed(panelText:sub(1, 400))
-slash("fresh")
-slash("reroll")
-slash("reroll")
-check(State(panel.text).text ~= panelText, "fresh and reroll change the tour")
+check(panelText:find("Here:"), "window shows what's left where you stand")
+check(panelText:find("Click the button above"), "before any pick, the window says how to get one")
+FakeUI.Click(panel.next)
+panelText = State(panel.text).text or ""
+printed(panelText:sub(1, 600))
+check(panelText:find("Next:"), "Where to next? names a zone")
+check(panelText:find("Head for") or panelText:find("Breadcrumb:") or panelText:find("takes you there"), "the pick says how to get in")
+check(SightseerCharDB.next and SightseerCharDB.next ~= 215, "the pick is saved, and isn't where you stand")
+local firstPick = SightseerCharDB.next
+FakeUI.Click(panel.next)
+check(SightseerCharDB.rejected[firstPick] and SightseerCharDB.next ~= firstPick, "clicking again passes over the last pick")
+local picks = {}
+for _ = 1, 6 do
+    FakeUI.Click(panel.next)
+    picks[SightseerCharDB.next or 0] = true
+end
+local distinct = 0
+for _ in pairs(picks) do distinct = distinct + 1 end
+check(distinct >= 3, "clicking again gives other zones (" .. distinct .. " in 6 clicks)")
+slash("next")
+check(said("^.-Next: "), "/sights next answers in chat")
+check(SightseerDB.tours["Shaamon-Mortivaine"] and #SightseerDB.tours["Shaamon-Mortivaine"].transitions > 0,
+    "picks are remembered so other characters lean away from them")
+check(not SightseerDB.tours["Shaamon-"], "old realmless entry moved to the full key")
 
--- Settings window, opened from the tour window's button. Blizzard's panel only gets an info page.
+-- Settings window, opened from the window's button. Blizzard's panel only gets an info page.
 local c = ns.Options.controls
 check(FakeUI.categories[1] and FakeUI.categories[1].registered, "info page registered with Blizzard's panel")
 check(FakeUI.categories[1].frame == c.infoPage and c.infoPage ~= c.page, "Blizzard's panel holds the info page, not the settings")
@@ -99,68 +119,37 @@ FakeUI.Click(panel.settingsButton)
 check(State(c.page).shown, "Settings button opens Sightseer's own settings window")
 check(FakeUI.opened == nil, "Blizzard's settings panel is never opened by the addon")
 check(State(c.page.TitleText).text == "Sightseer settings", "settings window has its title")
-check(State(c.seed).text:find("Shaamon%-Mortivaine"), "character key has the realm even when GetRealmName is empty")
-check(SightseerDB.tours["Shaamon-Mortivaine"] and not SightseerDB.tours["Shaamon-"], "old realmless entry moved to the full key")
+check(State(c.page.who).text:find("Shaamon%-Mortivaine"), "character key has the realm even when GetRealmName is empty")
+check(c.visits == nil and c.newPlan == nil and c.seed == nil, "no visits slider, New plan or draw line")
 
 local settings = SightseerCharDB.settings
-check(State(c.visits).value == settings.visitsPerZone, "visits slider shows the saved value")
-FakeUI.MoveSlider(c.visits, 3)
-check(settings.visitsPerZone == 3, "visits slider saves")
 FakeUI.MoveSlider(c.variety, 0.8)
 check(settings.variety == 0.8, "variety slider saves")
-local variety = settings.variety
-ns.Options.Refresh()   -- re-initialising the sliders must not write back stale values
-check(settings.variety == variety and settings.visitsPerZone == 3, "refresh leaves settings alone")
+ns.Options.Refresh()
+check(settings.variety == 0.8, "refresh leaves settings alone")
 
 local dungeonCount, catalogCount = 0, 0
 for _ in pairs(c.dungeons) do dungeonCount = dungeonCount + 1 end
 for _ in pairs(ns.Game.Catalog().dungeons) do catalogCount = catalogCount + 1 end
 check(dungeonCount == catalogCount and dungeonCount > 0, "one dropdown per dungeon (" .. dungeonCount .. ")")
-local cathedral
-for id, info in pairs(ns.Game.Catalog().dungeons) do
-    if info.name == "Scarlet Monastery: Cathedral" then cathedral = id end
-end
-local radios = State(c.dungeons[cathedral]).radios
-check(#radios == 3 and radios[1].text == "Off" and radios[2].text == "Once" and radios[3].text == "Farm",
-    "dungeon dropdown offers Off, Once, Farm")
-check(radios[3].isSelected(), "Cathedral shows Farm, set earlier by slash command")
-radios[1].setSelected()
-check(settings.dungeons[cathedral] == nil, "choosing Off clears the flag")
-radios = State(c.dungeons[cathedral]).radios
-radios[2].setSelected()
-check(settings.dungeons[cathedral] == "once", "choosing Once saves")
-check(said("Scarlet Monastery: Cathedral: once, planned"), "choosing from the menu says where the run landed")
-
-check((State(c.route).text or ""):find("Ends at level"), "route review lists the tour")
-
--- One New plan button: a new draw, planned fresh.
-local route = State(c.route).text
-local draw = SightseerCharDB.reroll or 0
-check(State(c.seed).text:find("draw " .. draw), "draw line shows the current draw")
-FakeUI.Click(c.newPlan)
-check((SightseerCharDB.reroll or 0) == draw + 1, "New plan advances the draw")
-check(State(c.route).text ~= route, "New plan changes the route review")
-
--- A dungeon flag redraws the whole route: the locked-in zone is let go.
 local kraul
 for id, info in pairs(ns.Game.Catalog().dungeons) do
     if info.name == "Razorfen Kraul" then kraul = id end
 end
-SightseerCharDB.currentZone = 17
-local kraulRadios = State(c.dungeons[kraul]).radios
-kraulRadios[3].setSelected()
-check(SightseerCharDB.settings.dungeons[kraul] == "farm", "Razorfen Kraul set to farm")
-check(said("Razorfen Kraul: farm"), "the flag change is reported")
-local reviewed = State(c.route).text
-check(reviewed:find("Razorfen Kraul quests"), "route review lists the flagged dungeon's quests")
-check(reviewed:find("level %d+%+"), "each dungeon quest shows its giver, place and level")
-check(reviewed:find("on the way, stop") or reviewed:find("not on the route"), "each dungeon quest says where the route gets it")
-check(reviewed:find("Head for") or reviewed:find("Breadcrumb:") or reviewed:find("takes you there"),
-    "zone stops show how to get into the zone")
-
--- Tour window: pickup lines and the Next pointer.
-local tourText = State(panel.text).text or ""
-check(tourText:find("Next:"), "tour window shows the next stop")
+local radios = State(c.dungeons[kraul]).radios
+check(#radios == 3 and radios[1].text == "Off" and radios[2].text == "Once" and radios[3].text == "Farm",
+    "dungeon dropdown offers Off, Once, Farm")
+local before = SightseerCharDB.clicks
+radios[2].setSelected()
+check(settings.dungeons[kraul] == "once", "choosing Once saves")
+check(said("Razorfen Kraul: once"), "choosing from the menu answers in chat")
+check(SightseerCharDB.clicks == before + 1, "a flag change re-picks where to next")
+local quests = State(c.route).text or ""
+check(quests:find("Razorfen Kraul quests"), "settings list the flagged dungeon's quests")
+check(quests:find("level %d+%+") and quests:find("%(%d+, %d+%)"), "each with its giver's place, coordinates and level")
+radios = State(c.dungeons[kraul]).radios
+radios[1].setSelected()
+check(settings.dungeons[kraul] == nil, "choosing Off clears the flag")
 
 -- Skyborne Heroic Pack checkbox (a Tauren here, so it can be changed).
 check(State(c.skybornePack).enabled, "pack checkbox enabled for non-Skyborne")
@@ -173,34 +162,44 @@ slash("skyborne off")
 check(SightseerDB.skybornePack == false and not State(c.skybornePack).checked, "slash command clears it and the box follows")
 check(not ns.Game.Catalog().byZone[16593], "slash off: Zephras left out again")
 
--- Move-on toast: finishing every quest of the current zone pops it up with the next stop.
-check(c.toast and State(c.toast).checked, "toast is on by default")
-ns.Game.Replan()
-local now = ns.Game.Plan().stops[1]
+-- Move-on toast: turning in the last quest left here picks the next zone and pops up.
+check(State(c.toast).checked, "toast is on by default")
+local _, here = ns.Game.Here()
+check(#here > 0, "there are quests left here to finish (" .. #here .. ")")
+-- Everything in the zone, follow-ups included.
 local finished = {}
-for _, id in ipairs(now.quests) do finished[#finished + 1] = id end
+for _, q in ipairs(ns.Game.Catalog().byZone[215]) do finished[#finished + 1] = q.id end
 C_QuestLog.GetAllCompletedQuestIDs = function() return finished end
+local clicks = SightseerCharDB.clicks
 FakeUI.FireEvent("QUEST_TURNED_IN", finished[1])
 local toast = _G.SightseerToast
 check(toast and State(toast).shown, "toast shows when the zone is done")
-check(toast and toast and (FakeUI.lastSound == SOUNDKIT.IG_QUEST_LIST_COMPLETE), "toast plays the quest-complete sound")
-check(said("is done%. Next:"), "toast text names the finished zone and the next stop")
+check(SightseerCharDB.clicks == clicks + 1, "finishing the zone makes a new pick")
+check(FakeUI.lastSound == SOUNDKIT.IG_QUEST_LIST_COMPLETE, "toast plays the quest-complete sound")
+check(said("is done%. Next: "), "toast names the finished zone and the pick")
 runLongTimers()
 check(not State(toast).shown, "toast hides itself after a while")
+FakeUI.FireEvent("QUEST_TURNED_IN", finished[1])
+check(not State(toast).shown, "no second toast while there's still nothing here")
 FakeUI.Click(c.toastPreview)
+State(panel.frame).shown = false
 FakeUI.Click(toast)
-check(not State(toast).shown and State(panel.frame).shown, "clicking the toast opens the tour window")
+check(not State(toast).shown and State(panel.frame).shown, "clicking the toast opens the window")
 FakeUI.Click(c.toast)
 check(SightseerCharDB.settings.toast == false, "unticking turns the toast off")
 FakeUI.Click(c.toastPreview)
 check(State(toast).shown, "Preview shows the toast even when it's off")
 
--- Minimap button and addon compartment.
+-- Minimap button and addon compartment: left-click picks, right-click opens settings.
 local mini = _G.SightseerMinimapButton
 check(mini and State(mini).shown, "minimap button shown by default")
-State(c.page).shown = false
+clicks = SightseerCharDB.clicks
+State(panel.frame).shown = false
 State(mini).scripts.OnClick(mini, "LeftButton")
-check(State(c.page).shown, "left-click opens the settings window")
+check(SightseerCharDB.clicks == clicks + 1 and State(panel.frame).shown, "left-click picks where to next and shows it")
+State(c.page).shown = false
+State(mini).scripts.OnClick(mini, "RightButton")
+check(State(c.page).shown, "right-click opens the settings window")
 State(mini).scripts.OnEnter(mini)
 check(FakeUI.tooltip and FakeUI.tooltip[1] == "Sightseer", "minimap tooltip")
 State(mini).scripts.OnDragStart(mini)
@@ -211,9 +210,12 @@ FakeUI.Click(c.minimap)
 check(SightseerDB.minimap.hide == true and not State(mini).shown, "unticking hides the minimap button")
 slash("minimap on")
 check(State(mini).shown and State(c.minimap).checked, "slash brings it back and the box follows")
-State(c.page).shown = false
+clicks = SightseerCharDB.clicks
 Sightseer_OnCompartmentClick("Sightseer", "LeftButton")
-check(State(c.page).shown, "addon compartment opens the settings window")
+check(SightseerCharDB.clicks == clicks + 1, "addon compartment left-click picks where to next")
+State(c.page).shown = false
+Sightseer_OnCompartmentClick("Sightseer", "RightButton")
+check(State(c.page).shown, "addon compartment right-click opens settings")
 
 printed(string.format("%d smoke checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

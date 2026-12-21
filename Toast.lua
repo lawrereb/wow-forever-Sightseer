@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
--- The move-on pop-up: when the zone you're in is done, says where the tour goes next and how
--- to get there. Click it to open the tour window; it fades on its own after a while.
+-- The move-on pop-up: when the zone you're in has nothing left for you, it names a pick for
+-- where to go next and how to get in. Click it to open the window; it fades after a while.
 local Toast = {}
 ns.Toast = Toast
 
@@ -41,21 +41,18 @@ local function build()
     frame:Hide()
 end
 
--- doneZone: the zone just finished; nextStop: the plan's new first stop.
-function Toast.MoveOn(doneZone, nextStop)
+-- doneZone: the zone you've finished; pick: the "where to next?" pick (Next.Evaluate result).
+function Toast.MoveOn(doneZone, pick)
     if not frame then build() end
     local Game = ns.Game
-    local nextTitle = ns.Panel.StopTitle(nextStop, Game.Catalog())
-    -- A dungeon whose moment came mid-zone interrupts it; the zone isn't done in that case.
-    local lines = { nextStop.kind == "dungeon" and ("Time for " .. nextTitle .. ".")
-        or (Game.ZoneName(doneZone) .. " is done. Next: " .. nextTitle) }
-    local pointer = nextStop.kind == "zone" and Game.PointerText(nextStop)
+    local lines = { (doneZone and (Game.ZoneName(doneZone) .. " is done. ") or "") .. "Next: " .. Game.ZoneName(pick.zone) }
+    local pointer = Game.PointerText(pick.first)
     if pointer then lines[#lines + 1] = pointer end
     body:SetText(table.concat(lines, "\n"))
     frame:SetHeight(math.max(74, body:GetStringHeight() + 40))
     frame:Show()
     PlaySound(SOUNDKIT.IG_QUEST_LIST_COMPLETE)
-    print("|cff7fbfffSightseer|r: " .. table.concat(lines, " "))
+    print("|cff7fbfffSightseer|r: " .. table.concat(lines, ". "))
     token = token + 1
     local mine = token
     C_Timer.After(SHOW_SECONDS, function()
@@ -63,9 +60,10 @@ function Toast.MoveOn(doneZone, nextStop)
     end)
 end
 
--- For the settings window: shows what the pop-up looks like.
+-- For the settings window: shows what the pop-up looks like, with the current pick (making one
+-- if there isn't one yet).
 function Toast.Preview()
-    local plan = ns.Game.Plan()
-    local first = plan and plan.stops[1]
-    if first then Toast.MoveOn(first.zone or ns.Game.CurrentZone(), plan.stops[2] or first) end
+    local result = ns.Game.Suggestion()
+    if not (result and result.pick) then result = ns.Game.WhereNext() end
+    if result and result.pick then Toast.MoveOn(ns.Game.CurrentZone(), result.pick) end
 end

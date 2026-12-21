@@ -17,6 +17,7 @@ Planner\Levels.lua
 Planner\XP.lua
 Planner\Catalog.lua
 Planner\Tour.lua
+Planner\Next.lua
 Game.lua
 Panel.lua
 Options.lua

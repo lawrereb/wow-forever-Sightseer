@@ -46,6 +46,7 @@ end
 
 -- options = {
 --   level, xp, done = {questId = true}, seed, position = zoneId?, currentZone = zoneId?,
+--   only = zoneId? (simulate one visit to that zone and return),
 --   settings = { visitsPerZone, variety, dungeons = {[dungeonId] = "once"|"farm"},
 --                patternMemory = {["from>to"] = count}, ... },
 -- }
@@ -506,6 +507,13 @@ function Tour.Plan(catalog, options)
                 runDungeon(dungeonId, info, true)
             end
         end
+    end
+
+    -- options.only: simulate a single visit to that zone (with any class errands and a "once"
+    -- dungeon that interrupts it) and stop. "Where to next?" uses this to judge each candidate.
+    if options.only then
+        if #availableIn(options.only) > 0 then visitZone(options.only) end
+        return { stops = stops, transitions = transitions, finalLevel = XP.Fractional(state), done = done }
     end
 
     -- A new character does their own starting zone first, wherever they stand and whatever an

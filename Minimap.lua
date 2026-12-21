@@ -31,6 +31,12 @@ local function onUpdate()
     place()
 end
 
+-- Left-click: a new "where to next?" pick, shown in the window.
+local function whereNext()
+    ns.Game.WhereNext()
+    ns.Panel.Show()
+end
+
 local function build()
     button = CreateFrame("Button", "SightseerMinimapButton", Minimap)
     button:SetSize(31, 31)
@@ -54,15 +60,15 @@ local function build()
     border:SetPoint("TOPLEFT")
 
     button:SetScript("OnClick", function(_, mouseButton)
-        if mouseButton == "RightButton" then ns.Panel.Toggle() else ns.Options.Open() end
+        if mouseButton == "RightButton" then ns.Options.Open() else whereNext() end
     end)
     button:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", onUpdate) end)
     button:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText("Sightseer")
-        GameTooltip:AddLine("Left-click: settings", 1, 1, 1)
-        GameTooltip:AddLine("Right-click: tour window", 1, 1, 1)
+        GameTooltip:AddLine("Left-click: where to next?", 1, 1, 1)
+        GameTooltip:AddLine("Right-click: settings", 1, 1, 1)
         GameTooltip:AddLine("Drag: move around the minimap", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
@@ -83,7 +89,7 @@ end
 
 -- Addon compartment (the puzzle-piece menu by the minimap): same clicks as the button.
 function Sightseer_OnCompartmentClick(_, mouseButton)
-    if mouseButton == "RightButton" then ns.Panel.Toggle() else ns.Options.Open() end
+    if mouseButton == "RightButton" then ns.Options.Open() else whereNext() end
 end
 
 local loader = CreateFrame("Frame")
