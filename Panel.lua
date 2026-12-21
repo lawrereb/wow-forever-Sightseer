@@ -47,7 +47,11 @@ local function render()
         for _, id in ipairs(first.quests or {}) do
             local status = C_QuestLog.IsOnQuest(id) and ACTIVE or TODO
             if C_QuestLog.IsQuestFlaggedCompleted(id) then status = DONE end
-            lines[#lines + 1] = "   " .. status .. "  " .. questName(id)
+            local line = "   " .. status .. "  " .. questName(id)
+            -- Class quests done from here in the zone next door.
+            local errandZone = first.errands and first.errands[id]
+            if errandZone then line = line .. "  |cff999999(class quest, " .. ns.Game.ZoneName(errandZone) .. ")|r" end
+            lines[#lines + 1] = line
         end
         for _, id in ipairs(first.pickups or {}) do
             lines[#lines + 1] = "   |cff7fbfffpick up|r  " .. questName(id)

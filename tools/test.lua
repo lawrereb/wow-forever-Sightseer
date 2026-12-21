@@ -165,6 +165,23 @@ do
     check(stops > 50 and worst <= 0.65, string.format("no mostly-grey stops (worst %.0f%% over %d stops)", worst * 100, stops))
 end
 
+-- Class quests: the tour goes to them and does them from next door; separate detours are rare.
+do
+    local trips, errands = 0, 0
+    for n = 1, 10 do
+        local plan = Tour.Plan(tauren, { level = 1, seed = Util.HashString("Class" .. n) })
+        for _, stop in ipairs(plan.stops) do
+            if stop.kind == "class" then trips = trips + 1 end
+            for _ in pairs(stop.errands or {}) do errands = errands + 1 end
+            for id, zone in pairs(stop.errands or {}) do
+                check(ns.Geography.AreNeighbours(stop.zone, zone), "errand " .. id .. " is next door")
+            end
+        end
+    end
+    check(errands > 10, "class errands happen from neighbouring zones (" .. errands .. ")")
+    check(trips <= 5, "separate class detours are rare (" .. trips .. " in 10 tours)")
+end
+
 -- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
 local firsts = {}
 local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done

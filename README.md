@@ -1,6 +1,6 @@
 # Sightseer
 
-A WoW: Forever addon that plans each character's 1–60 levelling as a tour of whole zones. Two characters of the same race and class take different routes, class quests are fitted in as short detours, and dungeons you flag are planned around.
+A WoW: Forever addon that plans each character's 1–60 levelling as a tour of whole zones. Two characters of the same race and class take different routes, the tour is routed past the zones your class quests send you to, and dungeons you flag are planned around.
 
 Status: planner works offline against real QuestieDB Forever data; the in-game layer loads and runs against stubbed WoW functions but has **not been run in the game yet**.
 
@@ -15,11 +15,11 @@ Status: planner works offline against real QuestieDB Forever data; the in-game l
    - how much of the zone a visit could finish now (a quick look-ahead that levels you up as it goes) against how much would be grey;
    - zones about to go grey get pushed up, so big zones like The Barrens aren't skipped for good;
    - travel (zone borders, boats);
-   - due class quests and flagged-dungeon pickups in the zone;
+   - class quests waiting in or next to the zone, more the longer they've waited, and flagged-dungeon pickups in the zone;
    - a penalty for repeating a zone-to-zone step your other characters' tours took. Funnels stay; only the real choices vary.
 
    The pick is a seeded softmax over zones close to the best score, seeded by character name and realm. Same character, same tour; different character, different tour.
-3. **Class detours**: class quests that have waited two levels become a short trip of at most two zones, all within two borders. Farther or grey ones wait until the tour passes nearby.
+3. **Class quests in the area**: class quests in the zone are done during the stop, and ones in a neighbouring zone are done as errands before moving on (the tour window marks them "class quest, <zone>"). Only a class quest about to go grey that the tour hasn't reached becomes a separate detour of at most two zones within two borders.
 4. **Dungeons**: any dungeon can be flagged, whether or not it has quests for you.
    - `once`: one run, at the level that suits its quests best (or its mobs, if it has none for you), with whatever quests are open by then.
    - `farm`: for drops you're after. A run after every zone stop, from just below the dungeon's entry level until its typical mobs go grey for you, or until you turn it off. Zones near a farmed dungeon score higher while you're farming it.

@@ -114,6 +114,24 @@ function Tour.Plan(catalog, options)
         end
     end
 
+    -- Class quests that are open and not grey yet.
+    local function openClassQuests()
+        local list = {}
+        local grey = XP.GreyLevel(state.level)
+        for _, q in pairs(catalog.quests) do
+            if q.kind == "class" and q.level > grey and Catalog.Available(catalog, q, done, state.level) then
+                list[#list + 1] = q
+            end
+        end
+        table.sort(list, function(a, b) return a.id < b.id end)
+        return list
+    end
+
+    -- "In the area": the zone itself or one border away.
+    local function inArea(zone, q)
+        return q.zone == zone or Geography.AreNeighbours(zone, q.zone)
+    end
+
     local function visitZone(zone, extra)
         visits[zone] = (visits[zone] or 0) + 1
         local stop = {
@@ -133,6 +151,29 @@ function Tour.Plan(catalog, options)
             if q.x then x, y = q.x, q.y end
         end
         collectPickups(zone, stop)
+        -- Class quests next door are done while in the area, then the zone gets another look in
+        -- case the levels gained opened more of it.
+        for _ = 1, 3 do
+            local errands = {}
+            for _, q in ipairs(openClassQuests()) do
+                if q.zone ~= zone and inArea(zone, q) then errands[#errands + 1] = q end
+            end
+            if #errands == 0 then break end
+            for _, q in ipairs(errands) do
+                if Catalog.Available(catalog, q, done, state.level) then
+                    complete(q)
+                    stop.quests[#stop.quests + 1] = q.id
+                    stop.errands = stop.errands or {}
+                    stop.errands[q.id] = q.zone
+                end
+            end
+            while not (stopAtMax and state.level >= XP.MAX_LEVEL) do
+                local q = nearest(availableIn(zone), x, y)
+                if not q then break end
+                complete(q)
+                stop.quests[#stop.quests + 1] = q.id
+            end
+        end
         stop.leave = XP.Fractional(state)
         position = zone
         stops[#stops + 1] = stop
@@ -176,6 +217,27 @@ function Tour.Plan(catalog, options)
         }
     end
 
+    -- Pull toward zones with class quests waiting in or next to them, stronger the longer they've
+    -- waited, so the tour goes where they are instead of detouring to them. Set per choice.
+    local classPull = {}
+    local function classPullOf(zone)
+        return classPull[zone] or 0
+    end
+    local function computeClassPull(candidates)
+        classPull = {}
+        local open = openClassQuests()
+        if #open == 0 then return end
+        for _, zone in ipairs(candidates) do
+            local pull = 0
+            for _, q in ipairs(open) do
+                if inArea(zone, q) then
+                    pull = pull + 1 + 0.5 * math.min(math.max(state.level - q.req, 0), 6)
+                end
+            end
+            classPull[zone] = math.min(pull, 5)
+        end
+    end
+
     -- How good a zone is as the next stop. nil means not a candidate.
     local function scoreZone(zone, ignoreVisitLimit)
         if not ignoreVisitLimit and (visits[zone] or 0) >= visitsPerZone then return nil end
@@ -211,7 +273,7 @@ function Tour.Plan(catalog, options)
         local score = 3 * p.coverage - 4 * p.greyShare
             - math.max(0, needed - p.coverage) * 10
             + math.min(p.covered / 20, 2)
-            + math.min(classHere, 2) * 1.5
+            + classPullOf(zone)
             + math.min(pickupsHere, 3) * 0.7
             - Geography.TravelCost(position, zone) * 0.8
         -- Zones about to go grey get pushed up so big zones aren't skipped for good.
@@ -234,6 +296,9 @@ function Tour.Plan(catalog, options)
 
     local function chooseZone(ignoreVisitLimit)
         local candidates, scores = {}, {}
+        local zones = {}
+        for zone in pairs(catalog.byZone) do zones[#zones + 1] = zone end
+        computeClassPull(zones)
         for zone in pairs(catalog.byZone) do
             local s = scoreZone(zone, ignoreVisitLimit)
             if s then
@@ -255,9 +320,9 @@ function Tour.Plan(catalog, options)
         return Util.SoftmaxPick(shortlist, function(z) return scores[z] end, variety * 4, rng)
     end
 
-    -- Class quests that have waited two levels become a short detour: at most two zones, all
-    -- within two borders of where the character is. Farther ones wait until the tour passes
-    -- nearby (zones holding them score higher, so it tends to).
+    -- Last resort for class quests: the tour is pulled toward them and does them as errands from
+    -- the zone next door, but one about to go grey (within two levels) that the tour hasn't
+    -- reached becomes a short detour: at most two zones, within two borders.
     local CLASS_TRIP_REACH, CLASS_TRIP_ZONES = 2, 2
 
     local function classTrip()
@@ -268,7 +333,7 @@ function Tour.Plan(catalog, options)
         end
         local due = false
         for _, q in pairs(catalog.quests) do
-            if q.kind == "class" and state.level >= q.req + 2 and inReach(q)
+            if q.kind == "class" and q.level <= XP.GreyLevel(state.level + 2) and inReach(q)
                 and Catalog.Available(catalog, q, done, state.level) then
                 due = true
                 break
@@ -281,7 +346,8 @@ function Tour.Plan(catalog, options)
             local list = {}
             for _, q in pairs(catalog.quests) do
                 if q.kind == "class" and inReach(q) and (zonesUsed[q.zone] or #stop.zones < CLASS_TRIP_ZONES)
-                    and (state.level >= q.req + 2 or q.zone == position)
+                    and (q.level <= XP.GreyLevel(state.level + 2) or q.zone == position
+                        or Geography.AreNeighbours(position, q.zone))
                     and Catalog.Available(catalog, q, done, state.level) then
                     list[#list + 1] = q
                 end
