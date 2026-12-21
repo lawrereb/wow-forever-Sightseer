@@ -44,11 +44,12 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 /sights variety 0-1
 /sights dungeons                         list dungeons and their mob levels
 /sights dungeon <name> once|farm|off     off when you've got your drops
-/sights options                          open the settings window
+/sights options                          open the settings window (also the minimap button or the addon compartment)
 /sights skyborne on|off                  whether the account owns the Skyborne Heroic Pack
 /sights skip                             move on from the current zone
-/sights fresh                            new plan from your level and finished quests, setting out from your capital
-/sights reroll                           like fresh, but draws a different route
+/sights new                              a new route from your level and finished quests, setting out from your capital
+/sights toast on|off                     pop-up when it's time to move to the next zone
+/sights minimap on|off                   show or hide the minimap button
 ```
 
 ## New characters
@@ -56,6 +57,14 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 Up to level 5, the tour always starts with the character's own starting zone, whatever the plan mode or where they stand: no trekking to another race's start. The tour picks up from whatever level that zone leaves them at, which varies with the zone's size (about 12 to 13.5).
 
 Other races' starting zones can come up afterwards as ordinary stops, usually right after the home zone at about level 12, while most of their quests are still worth doing.
+
+## Getting around
+
+- **Zone changes:** the tour window's "Next:" line, the route review and the move-on pop-up say how to get into the next zone, like a call-to-arms board. In order of preference: a breadcrumb quest picked up where you are or one border away; a quest you're doing whose turn-in is in the next zone; or the quest giver who hands out most of that zone's quests, with coordinates.
+- **Flagged dungeons:** the route review lists each of the dungeon's quests with its giver, place, coordinates and level, and whether the route passes there or you should fetch it before the run. Givers in cities count as on the way when the tour visits the zone next to the city. A "once" dungeon whose level arrives in the middle of a long zone interrupts it, and the zone carries on afterwards.
+- **Flag changes** redraw the whole route around the dungeon, from where you stand.
+- **Move-on pop-up** (on by default; settings window or `/sights toast on|off`): when the zone you're in is done, it names the next stop and how to get there. Click it to open the tour window.
+- **Minimap button:** left-click for settings, right-click for the tour window, drag to move. The addon compartment entry does the same.
 
 ## Grey quests
 
@@ -66,11 +75,11 @@ Grey quests still pay half XP in Forever, so the planner won't make a stop where
 Sightseer's own window: the Settings button on the tour window, or `/sights options`. Options > AddOns > Sightseer only points there. The controls stay out of Blizzard's settings panel because that panel is protected: addon code running inside it can leave it unable to save key bindings when it closes. Everything in the window is per character, except the Skyborne Heroic Pack checkbox, which covers the whole account:
 
 - **Route:** sliders for visits per zone and variety. The plan redraws when you let go. The Skyborne Heroic Pack checkbox applies to every character on the account (always on for Skyborne).
-- **Seed:** the character's seed and current draw, with Previous/Next draw (same as `reroll`), Fresh plan (from your capital) and Plan from here.
+- **Route draw:** the character's current draw and one **New plan** button (same as `/sights new`): the next draw, planned fresh from your capital. Also the move-on pop-up (with a Preview button) and minimap button checkboxes.
 - **Dungeons:** every dungeon with its level range, each set to Off, Once or Farm.
 - **Route for this draw:** the whole tour, stop by stop with levels, so you can step through draws and keep one you like.
 
-Plans never read what's in your quest log; they use your level, finished quests and the character's seed. A normal replan also uses where you're standing and the zone it locked in last time. `fresh` drops both and assumes you set out from Orgrimmar or Stormwind, so alts with near-identical progress in the same spot still spread out. `reroll` changes the seed and plans fresh.
+Plans never read what's in your quest log; they use your level, finished quests and the character's seed. A normal replan also uses where you're standing and the zone it locked in last time. A new plan drops both, changes the draw, and assumes you set out from Orgrimmar or Stormwind, so alts with near-identical progress in the same spot still spread out.
 
 The panel shows the current zone's quests (done, in log, to do), dungeon pickups and detours, then the stops after it. The first zone stays the current stop until it has nothing left, so the tour doesn't flip while you're in it.
 

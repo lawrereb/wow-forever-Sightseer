@@ -31,7 +31,14 @@ InCombatLockdown = function() return false end
 C_Map = { GetBestMapForUnit = function() return 1412 end, GetAreaInfo = function(id) return "Area" .. id end }
 C_QuestLog = { GetAllCompletedQuestIDs = function() return {} end, IsOnQuest = function() return false end,
     IsQuestFlaggedCompleted = function() return false end }
-C_Timer = { After = function(_, fn) fn() end }
+-- Short timers (debounces) run at once; long ones (the toast's fade) wait for runLongTimers().
+local longTimers = {}
+C_Timer = { After = function(delay, fn) if delay >= 5 then longTimers[#longTimers + 1] = fn else fn() end end }
+local function runLongTimers()
+    local due = longTimers
+    longTimers = {}
+    for _, fn in ipairs(due) do fn() end
+end
 SlashCmdList = {}
 -- An entry saved by the old key format, before the realm fix.
 SightseerDB = { tours = { ["Shaamon-"] = { transitions = { "1>2" } } } }
@@ -125,22 +132,35 @@ check(settings.dungeons[cathedral] == "once", "choosing Once saves")
 check(said("Scarlet Monastery: Cathedral: once, planned"), "choosing from the menu says where the run landed")
 
 check((State(c.route).text or ""):find("Ends at level"), "route review lists the tour")
--- Draw buttons plan fresh (from the capital), so compare draws with draws.
-FakeUI.Click(c.nextDraw)
+
+-- One New plan button: a new draw, planned fresh.
 local route = State(c.route).text
 local draw = SightseerCharDB.reroll or 0
-check(State(c.seed).text:find("draw " .. draw), "seed line shows the current draw")
-FakeUI.Click(c.nextDraw)
-check((SightseerCharDB.reroll or 0) == draw + 1, "Next draw advances the draw")
-check(State(c.route).text ~= route, "Next draw changes the route review")
-check(State(c.previousDraw).enabled, "Previous draw is enabled after a draw")
-FakeUI.Click(c.previousDraw)
-check(State(c.route).text == route, "Previous draw brings the earlier route back")
-while (SightseerCharDB.reroll or 0) > 0 do FakeUI.Click(c.previousDraw) end
-check(not State(c.previousDraw).enabled, "Previous draw is disabled at draw 0")
-FakeUI.Click(c.fresh)
-FakeUI.Click(c.fromHere)
-check(State(c.route).text:find("Ends at level"), "fresh and from-here plans fill the route review")
+check(State(c.seed).text:find("draw " .. draw), "draw line shows the current draw")
+FakeUI.Click(c.newPlan)
+check((SightseerCharDB.reroll or 0) == draw + 1, "New plan advances the draw")
+check(State(c.route).text ~= route, "New plan changes the route review")
+
+-- A dungeon flag redraws the whole route: the locked-in zone is let go.
+local kraul
+for id, info in pairs(ns.Game.Catalog().dungeons) do
+    if info.name == "Razorfen Kraul" then kraul = id end
+end
+SightseerCharDB.currentZone = 17
+local kraulRadios = State(c.dungeons[kraul]).radios
+kraulRadios[3].setSelected()
+check(SightseerCharDB.settings.dungeons[kraul] == "farm", "Razorfen Kraul set to farm")
+check(said("Razorfen Kraul: farm"), "the flag change is reported")
+local reviewed = State(c.route).text
+check(reviewed:find("Razorfen Kraul quests"), "route review lists the flagged dungeon's quests")
+check(reviewed:find("level %d+%+"), "each dungeon quest shows its giver, place and level")
+check(reviewed:find("on the way, stop") or reviewed:find("not on the route"), "each dungeon quest says where the route gets it")
+check(reviewed:find("Head for") or reviewed:find("Breadcrumb:") or reviewed:find("takes you there"),
+    "zone stops show how to get into the zone")
+
+-- Tour window: pickup lines and the Next pointer.
+local tourText = State(panel.text).text or ""
+check(tourText:find("Next:"), "tour window shows the next stop")
 
 -- Skyborne Heroic Pack checkbox (a Tauren here, so it can be changed).
 check(State(c.skybornePack).enabled, "pack checkbox enabled for non-Skyborne")
@@ -152,6 +172,48 @@ check(ns.Game.Catalog().byZone[16593], "pack: Zephras quests return")
 slash("skyborne off")
 check(SightseerDB.skybornePack == false and not State(c.skybornePack).checked, "slash command clears it and the box follows")
 check(not ns.Game.Catalog().byZone[16593], "slash off: Zephras left out again")
+
+-- Move-on toast: finishing every quest of the current zone pops it up with the next stop.
+check(c.toast and State(c.toast).checked, "toast is on by default")
+ns.Game.Replan()
+local now = ns.Game.Plan().stops[1]
+local finished = {}
+for _, id in ipairs(now.quests) do finished[#finished + 1] = id end
+C_QuestLog.GetAllCompletedQuestIDs = function() return finished end
+FakeUI.FireEvent("QUEST_TURNED_IN", finished[1])
+local toast = _G.SightseerToast
+check(toast and State(toast).shown, "toast shows when the zone is done")
+check(toast and toast and (FakeUI.lastSound == SOUNDKIT.IG_QUEST_LIST_COMPLETE), "toast plays the quest-complete sound")
+check(said("is done%. Next:"), "toast text names the finished zone and the next stop")
+runLongTimers()
+check(not State(toast).shown, "toast hides itself after a while")
+FakeUI.Click(c.toastPreview)
+FakeUI.Click(toast)
+check(not State(toast).shown and State(panel.frame).shown, "clicking the toast opens the tour window")
+FakeUI.Click(c.toast)
+check(SightseerCharDB.settings.toast == false, "unticking turns the toast off")
+FakeUI.Click(c.toastPreview)
+check(State(toast).shown, "Preview shows the toast even when it's off")
+
+-- Minimap button and addon compartment.
+local mini = _G.SightseerMinimapButton
+check(mini and State(mini).shown, "minimap button shown by default")
+State(c.page).shown = false
+State(mini).scripts.OnClick(mini, "LeftButton")
+check(State(c.page).shown, "left-click opens the settings window")
+State(mini).scripts.OnEnter(mini)
+check(FakeUI.tooltip and FakeUI.tooltip[1] == "Sightseer", "minimap tooltip")
+State(mini).scripts.OnDragStart(mini)
+State(mini).scripts.OnUpdate(mini)
+check(SightseerDB.minimap.angle ~= 200, "dragging moves the button")
+State(mini).scripts.OnDragStop(mini)
+FakeUI.Click(c.minimap)
+check(SightseerDB.minimap.hide == true and not State(mini).shown, "unticking hides the minimap button")
+slash("minimap on")
+check(State(mini).shown and State(c.minimap).checked, "slash brings it back and the box follows")
+State(c.page).shown = false
+Sightseer_OnCompartmentClick("Sightseer", "LeftButton")
+check(State(c.page).shown, "addon compartment opens the settings window")
 
 printed(string.format("%d smoke checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

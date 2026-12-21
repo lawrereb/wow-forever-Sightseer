@@ -182,6 +182,45 @@ do
     check(trips <= 5, "separate class detours are rare (" .. trips .. " in 10 tours)")
 end
 
+-- Dungeon pickups, "once" timing, and pointers into each zone (orc shaman, Ragefire Chasm).
+do
+    local orc = Catalog.Build(L, { raceId = 2, classToken = "SHAMAN", faction = "Horde" })
+    local ran, onRoute, detoured, entries, zoneStops, pointers, resumedOk = 0, 0, 0, 0, 0, 0, true
+    for n = 1, 10 do
+        local plan = Tour.Plan(orc, { level = 1, seed = Util.HashString("Rfc" .. n), settings = { dungeons = { [2437] = "once" } } })
+        local visits = {}
+        for i, stop in ipairs(plan.stops) do
+            if stop.kind == "dungeon" and stop.dungeon == 2437 then
+                ran = ran + 1
+                detoured = detoured + #(stop.detours or {})
+                local info = orc.dungeons[2437]
+                check(stop.arrive >= info.best - 1 and ns.XP.GreyLevel(math.floor(stop.arrive)) < info.level,
+                    string.format("RFC run at %.1f is in its window", stop.arrive))
+            end
+            onRoute = onRoute + #(stop.pickups or {})
+            if stop.kind == "zone" then
+                zoneStops = zoneStops + 1
+                if stop.entry then entries = entries + 1 end
+                if i > 1 and not stop.resumed and (stop.breadcrumb or stop.handoff or stop.entry) then pointers = pointers + 1 end
+                if stop.resumed then
+                    local prev = plan.stops[i - 1]
+                    if not (prev.kind == "dungeon" and plan.stops[i - 2].zone == stop.zone) then resumedOk = false end
+                else
+                    visits[stop.zone] = (visits[stop.zone] or 0) + 1
+                end
+            end
+        end
+        for zone, n2 in pairs(visits) do check(n2 <= 1, "resumed stops don't use up visits (zone " .. zone .. ")") end
+    end
+    check(ran == 10, "every tour runs a once-flagged RFC in its window (" .. ran .. "/10)")
+    -- Every RFC quest is either picked up on the way or flagged to fetch before the run.
+    check(onRoute + detoured == 10 * #orc.byDungeon[2437] and onRoute > 0,
+        string.format("every RFC quest is accounted for (%d on the way + %d to fetch)", onRoute, detoured))
+    check(resumedOk, "a resumed zone always follows a dungeon run that interrupted it")
+    check(entries >= zoneStops * 0.9, string.format("zone stops name a place to head for (%d/%d)", entries, zoneStops))
+    check(pointers > 0, "zone changes come with a pointer")
+end
+
 -- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
 local firsts = {}
 local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done

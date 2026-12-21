@@ -103,10 +103,17 @@ function Tour.Plan(catalog, options)
     end
 
     -- Flagged dungeon quests whose giver stands in this zone get picked up on the way.
+    -- Where a dungeon quest is picked up from: its giver's zone, or for a city giver the zone
+    -- next to the city (tours don't stop in cities).
+    local function pickupZone(q)
+        local z = q.startZone or q.zone
+        return Geography.cityNeighbour[z] or z
+    end
+
     local function collectPickups(zone, stop)
         for dungeonId in pairs(flagged) do
             for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
-                if q.zone == zone and not pickedUp[q.id] and Catalog.Available(catalog, q, done, state.level) then
+                if pickupZone(q) == zone and not pickedUp[q.id] and Catalog.Available(catalog, q, done, state.level) then
                     pickedUp[q.id] = true
                     stop.pickups[#stop.pickups + 1] = q.id
                 end
@@ -132,23 +139,94 @@ function Tour.Plan(catalog, options)
         return q.zone == zone or Geography.AreNeighbours(zone, q.zone)
     end
 
-    local function visitZone(zone, extra)
-        visits[zone] = (visits[zone] or 0) + 1
+    -- A breadcrumb quest picked up where the character is (or one border away) that leads into
+    -- the zone: the "call to arms" for the move. Breadcrumbs are optional, so they're pointers,
+    -- not planned work.
+    local function breadcrumbInto(zone)
+        if not position or position == zone then return nil end
+        local best, bestCost
+        for _, b in ipairs(catalog.breadcrumbs or {}) do
+            local target = catalog.quests[b.target]
+            if target and target.zone == zone and not done[b.id] and not done[target.id]
+                and b.req <= state.level and not (b.maxLevel and state.level > b.maxLevel)
+                and b.startZone ~= zone then
+                local cost = Geography.TravelCost(position, b.startZone)
+                if cost <= 1 and (not best or cost < bestCost or (cost == bestCost and b.id < best.id)) then
+                    best, bestCost = b, cost
+                end
+            end
+        end
+        return best
+    end
+
+    -- Where to head first in a zone: the quest giver handing out the most of this stop's quests.
+    local function entryPoint(stop)
+        local count, first = {}, {}
+        for _, id in ipairs(stop.quests) do
+            local q = catalog.quests[id]
+            if q and q.giver and q.startZone == stop.zone and q.sx then
+                local key = q.giver.kind .. q.giver.id
+                count[key] = (count[key] or 0) + 1
+                first[key] = first[key] or q
+            end
+        end
+        local bestKey
+        for key, n in pairs(count) do
+            if not bestKey or n > count[bestKey] or (n == count[bestKey] and key < bestKey) then bestKey = key end
+        end
+        if not bestKey then return nil end
+        local q = first[bestKey]
+        return { giver = q.giver, zone = stop.zone, x = q.sx, y = q.sy, quests = count[bestKey] }
+    end
+
+    local runOnceDungeonNow   -- defined below; lets a "once" dungeon interrupt a long stop
+
+    local function visitZone(zone, extra, resumed)
+        if not resumed then visits[zone] = (visits[zone] or 0) + 1 end
         local stop = {
-            kind = "zone", zone = zone, visit = visits[zone], extra = extra or nil,
+            kind = "zone", zone = zone, visit = visits[zone], extra = extra or nil, resumed = resumed or nil,
             arrive = XP.Fractional(state), quests = {}, pickups = {},
         }
+        local crumb = not resumed and breadcrumbInto(zone)
+        if crumb then
+            done[crumb.id] = true
+            stop.breadcrumb = { id = crumb.id, giver = crumb.giver, zone = crumb.startZone, x = crumb.x, y = crumb.y }
+        elseif not resumed and position and position ~= zone then
+            -- No marked breadcrumb: a quest from the last stop that's turned in here works as one.
+            local last = stops[#stops]
+            for _, id in ipairs(last and last.zone and last.quests or {}) do
+                local q = catalog.quests[id]
+                if q and q.finishZone == zone then
+                    stop.handoff = id
+                    break
+                end
+            end
+        end
         if position and position ~= zone then
             transitions[#transitions + 1] = position .. ">" .. zone
         end
         local x, y
+        local interrupted = false
         while not (stopAtMax and state.level >= XP.MAX_LEVEL) do
             collectPickups(zone, stop)
+            -- A "once" dungeon whose moment arrives mid-stop is run now, then the zone resumes.
+            if #stop.quests > 0 and runOnceDungeonNow and runOnceDungeonNow(true) then
+                interrupted = true
+                break
+            end
             local q = nearest(availableIn(zone), x, y)
             if not q then break end
             complete(q)
             stop.quests[#stop.quests + 1] = q.id
             if q.x then x, y = q.x, q.y end
+        end
+        if interrupted then
+            stop.leave = XP.Fractional(state)
+            stop.entry = entryPoint(stop)
+            stops[#stops + 1] = stop
+            position = zone
+            runOnceDungeonNow(false)
+            return visitZone(zone, extra, true)
         end
         collectPickups(zone, stop)
         -- Class quests next door are done while in the area, then the zone gets another look in
@@ -175,6 +253,7 @@ function Tour.Plan(catalog, options)
             end
         end
         stop.leave = XP.Fractional(state)
+        stop.entry = entryPoint(stop)
         position = zone
         stops[#stops + 1] = stop
     end
@@ -262,7 +341,7 @@ function Tour.Plan(catalog, options)
 
         for dungeonId in pairs(flagged) do
             for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
-                if q.zone == zone and not pickedUp[q.id] and not done[q.id] and q.req <= state.level + 4 then
+                if pickupZone(q) == zone and not pickedUp[q.id] and not done[q.id] and q.req <= state.level + 4 then
                     pickupsHere = pickupsHere + 1
                 end
             end
@@ -393,6 +472,25 @@ function Tour.Plan(catalog, options)
         dungeonState[dungeonId] = ds
     end
 
+    -- "Once" dungeons whose moment has come: not run yet, at or past their best level minus
+    -- one, and not grey. With checkOnly, just says whether there are any.
+    local function onceDue(dungeonId)
+        local info = catalog.dungeons[dungeonId]
+        local ds = dungeonState[dungeonId] or {}
+        return info and flagged[dungeonId] == "once" and (ds.runs or 0) == 0
+            and state.level >= info.best - 1 and XP.GreyLevel(state.level) < info.level
+    end
+    function runOnceDungeonNow(checkOnly)
+        local ids = {}
+        for id in pairs(flagged) do
+            if onceDue(id) then ids[#ids + 1] = id end
+        end
+        if checkOnly then return #ids > 0 end
+        table.sort(ids)
+        for _, id in ipairs(ids) do runDungeon(id, catalog.dungeons[id], false) end
+        return #ids > 0
+    end
+
     -- Called after every zone stop: a farmed dungeon gets one run per stop while it's in range.
     local function dungeonsDue()
         local ids = {}
@@ -403,9 +501,7 @@ function Tour.Plan(catalog, options)
             local ds = dungeonState[dungeonId] or {}
             if info and mode == "once" then
                 -- One run at the dungeon's best level; quests open by then are done in it.
-                if (ds.runs or 0) == 0 and state.level >= info.best - 1 and XP.GreyLevel(state.level) < info.level then
-                    runDungeon(dungeonId, info, false)
-                end
+                if onceDue(dungeonId) then runDungeon(dungeonId, info, false) end
             elseif info and mode == "farm" and Tour.Farming(info, state.level) then
                 runDungeon(dungeonId, info, true)
             end

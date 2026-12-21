@@ -44,7 +44,18 @@ local Region = {
     IsShown = function(self) return state[self].shown end,
     SetScript = function(self, name, fn) state[self].scripts[name] = fn end,
     EnableMouse = function() end,
+    SetAllPoints = function() end,
+    SetAlpha = function() end,
+    GetWidth = function(self) return state[self].width or 100 end,
+    GetCenter = function() return 500, 400 end,
 }
+
+-- SimpleTextureBaseAPI (textures are regions).
+local Texture = inherit(Region, {
+    SetTexture = function(self, path) state[self].texture = path end,
+    SetColorTexture = function(self, r, g, b, a) state[self].color = { r, g, b, a } end,
+    SetTexCoord = function() end,
+})
 
 -- SimpleFontStringAPI.
 local FontString = inherit(Region, {
@@ -60,6 +71,10 @@ local FontString = inherit(Region, {
 -- SimpleFrameAPI.
 local Frame = inherit(Region, {
     CreateFontString = function(self) return newFrame("FontString") end,
+    CreateTexture = function(self) return newFrame("Texture") end,
+    SetFrameStrata = function() end,
+    SetFrameLevel = function() end,
+    GetEffectiveScale = function() return 1 end,
     RegisterEvent = function(self, event) state[self].events[event] = true end,
     UnregisterEvent = function(self, event) state[self].events[event] = nil end,
     RegisterForDrag = function() end,
@@ -73,6 +88,8 @@ local Frame = inherit(Region, {
 local Button = inherit(Frame, {
     SetText = function(self, text) state[self].text = text end,
     SetEnabled = function(self, enabled) state[self].enabled = enabled and true or false end,
+    RegisterForClicks = function() end,
+    SetHighlightTexture = function() end,
 })
 
 -- SimpleCheckboxAPI (a CheckButton is a Button). A click toggles the check before OnClick runs.
@@ -114,6 +131,7 @@ local WIDGETS = {
     DropdownButton = DropdownButton,
     CheckButton = CheckButton,
     FontString = FontString,
+    Texture = Texture,
 }
 
 -- Blizzard_SharedXML/Shared/Slider/MinimalSlider.lua, MinimalSliderWithSteppersMixin, plus
@@ -210,6 +228,18 @@ end
 function FakeUI.Install()
     CreateFrame = FakeUI.CreateFrame
     UIParent = newFrame("Frame")
+    Minimap = newFrame("Frame")
+    GetCursorPosition = function() return 600, 400 end
+    PlaySound = function(kit) FakeUI.lastSound = kit end
+    SOUNDKIT = { IG_QUEST_LIST_COMPLETE = 618 }
+    local tooltipLines = {}
+    GameTooltip = {
+        SetOwner = function() tooltipLines = {} end,
+        SetText = function(_, text) tooltipLines[1] = text end,
+        AddLine = function(_, text) tooltipLines[#tooltipLines + 1] = text end,
+        Show = function() FakeUI.tooltip = tooltipLines end,
+        Hide = function() end,
+    }
     UISpecialFrames = {}
     tinsert = table.insert
     MinimalSliderWithSteppersMixin = {

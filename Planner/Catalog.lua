@@ -103,21 +103,21 @@ function Catalog.Build(LibQuestieDB, character)
             if npcFriendly(npc) then
                 friendly = true
                 local zone, x, y = firstSpawn(Npc.spawns(npc))
-                if zone then return true, zone, x, y end
+                if zone then return true, zone, x, y, { kind = "npc", id = npc } end
             end
         end
         for _, object in ipairs(objects or {}) do
             local zone, x, y = firstSpawn(Obj.spawns(object))
-            if zone then return true, zone, x, y end
+            if zone then return true, zone, x, y, { kind = "object", id = object } end
         end
         for _, item in ipairs(items or {}) do
             for _, npc in ipairs(Item.npcDrops(item) or {}) do
                 local zone, x, y = firstSpawn(Npc.spawns(npc))
-                if zone then return true, zone, x, y end
+                if zone then return true, zone, x, y, { kind = "item", id = item } end
             end
             for _, object in ipairs(Item.objectDrops(item) or {}) do
                 local zone, x, y = firstSpawn(Obj.spawns(object))
-                if zone then return true, zone, x, y end
+                if zone then return true, zone, x, y, { kind = "item", id = item } end
             end
         end
         if anyNpc and not friendly then return false end
@@ -174,6 +174,7 @@ function Catalog.Build(LibQuestieDB, character)
 
     local quests, excluded = {}, {}
     local xpByLevel = {}
+    local breadcrumbs = {}
 
     for _, id in ipairs(Q.GetAllIds()) do
         local reason
@@ -202,10 +203,19 @@ function Catalog.Build(LibQuestieDB, character)
             reason = "area"
         end
 
-        local ok, startZone, sx, sy
+        local ok, startZone, sx, sy, giver
         if not reason then
-            ok, startZone, sx, sy = starter(id)
+            ok, startZone, sx, sy, giver = starter(id)
             if not ok then reason = "faction" end
+        elseif reason == "breadcrumb" then
+            -- Not planned as quests, but kept as pointers into the zone their target quest is in.
+            local bok, bzone, bx, by, bgiver = starter(id)
+            if bok and bzone then
+                breadcrumbs[#breadcrumbs + 1] = {
+                    id = id, target = Q.breadcrumbForQuestId(id), req = Q.requiredLevel(id) or 1,
+                    maxLevel = set(Q.requiredMaxLevel(id)), startZone = bzone, x = bx, y = by, giver = bgiver,
+                }
+            end
         end
 
         if reason then
@@ -219,7 +229,8 @@ function Catalog.Build(LibQuestieDB, character)
                 preSingle = Q.preQuestSingle(id),
                 exclusive = Q.exclusiveTo(id),
                 next = set(Q.nextQuestInChain(id)),
-                startZone = startZone, x = sx, y = sy,
+                startZone = startZone, x = sx, y = sy, giver = giver,
+                sx = sx, sy = sy, finishZone = finisherZone(id),
             }
             local level = Q.questLevel(id) or 0
             if level <= 0 then level = math.max(q.req, 1) end
@@ -461,6 +472,15 @@ function Catalog.Build(LibQuestieDB, character)
         dungeons = dungeonInfo,
         character = character,
         TopZone = topZone,
+        breadcrumbs = breadcrumbs,
+        -- Name of whoever gives a quest: an NPC, an object, or an item that drops.
+        GiverName = function(giver)
+            if not giver then return nil end
+            if giver.kind == "npc" then return Npc.name(giver.id) end
+            if giver.kind == "object" then return Obj.name(giver.id) end
+            local name = Item.name(giver.id)
+            return name and (name .. " (dropped item)")
+        end,
     }
 end
 

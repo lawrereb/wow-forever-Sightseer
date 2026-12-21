@@ -7,7 +7,7 @@ ns.Options = Options
 
 local page, category
 local visitsSlider, varietySlider
-local seedText, prevButton, routeText, routeScroll, packCheck
+local seedText, routeText, routeScroll, packCheck, toastCheck, minimapCheck
 local dungeonRows = {}
 
 -- The page's controls by name, for the offline smoke test. Filled in when the page is built;
@@ -69,9 +69,38 @@ local function renderRoute()
         return
     end
     local lines = {}
+    -- Flagged dungeons first: where each quest is picked up and where the route gets it.
+    local flagged = {}
+    for id in pairs(settings().dungeons or {}) do
+        if catalog.dungeons[id] then flagged[#flagged + 1] = id end
+    end
+    table.sort(flagged, function(a, b) return catalog.dungeons[a].level < catalog.dungeons[b].level end)
+    if #flagged > 0 then
+        local pickedAt = {}
+        for i, stop in ipairs(plan.stops) do
+            for _, id in ipairs(stop.pickups or {}) do pickedAt[id] = pickedAt[id] or string.format("on the way, stop %d", i) end
+            for _, id in ipairs(stop.detours or {}) do pickedAt[id] = pickedAt[id] or "not on the route: fetch it before the run" end
+        end
+        for _, dungeonId in ipairs(flagged) do
+            lines[#lines + 1] = "|cffffd200" .. catalog.dungeons[dungeonId].name .. " quests|r"
+            local any = false
+            for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do
+                if pickedAt[q.id] then
+                    any = true
+                    lines[#lines + 1] = "  " .. ns.Game.PickupText(q.id)
+                    lines[#lines + 1] = "    |cff999999" .. pickedAt[q.id] .. "|r"
+                end
+            end
+            if not any then lines[#lines + 1] = "  |cff999999none planned|r" end
+        end
+        lines[#lines + 1] = " "
+    end
+    lines[#lines + 1] = "|cffffd200Route|r"
     for i, stop in ipairs(plan.stops) do
         lines[#lines + 1] = string.format("%2d. %4.1f-%4.1f  %s  (%d)", i, stop.arrive, stop.leave or stop.arrive,
             ns.Panel.StopTitle(stop, catalog), #(stop.quests or {}))
+        local pointer = stop.kind == "zone" and not stop.resumed and ns.Game.PointerText(stop)
+        if pointer then lines[#lines + 1] = "      |cff999999" .. pointer .. "|r" end
     end
     lines[#lines + 1] = " "
     lines[#lines + 1] = string.format("Ends at level %.1f.", plan.finalLevel)
@@ -109,8 +138,7 @@ local function buildDungeonRows(parent)
                 rootDescription:CreateRadio(text,
                     function() return settings().dungeons[id] == mode end,
                     function()
-                        settings().dungeons[id] = mode
-                        ns.Game.Replan()
+                        ns.Game.SetDungeonMode(id, mode)
                         print("|cff7fbfffSightseer|r: " .. ns.Game.DescribeDungeon(id))
                     end)
             end
@@ -175,30 +203,34 @@ local function build()
         ns.Game.SetSkybornePack(self:GetChecked())
     end)
 
-    local seedHeader = header(page, "Seed", packCheck, -12)
+    toastCheck = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    toastCheck:SetPoint("TOPLEFT", packCheck, "BOTTOMLEFT", 0, 2)
+    toastCheck.Text:SetText("Pop-up when it's time to move on")
+    toastCheck:SetScript("OnClick", function(self)
+        settings().toast = self:GetChecked()
+    end)
+
+    local previewButton = button(page, "Preview", 70, function() ns.Toast.Preview() end)
+    previewButton:SetPoint("LEFT", toastCheck.Text, "RIGHT", 8, 0)
+    Options.controls.toastPreview = previewButton
+
+    minimapCheck = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    minimapCheck:SetPoint("TOPLEFT", toastCheck, "BOTTOMLEFT", 0, 2)
+    minimapCheck.Text:SetText("Minimap button (all characters)")
+    minimapCheck:SetScript("OnClick", function(self)
+        ns.Minimap.SetShown(self:GetChecked())
+    end)
+
+    local seedHeader = header(page, "Route draw", minimapCheck, -12)
     seedText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     seedText:SetPoint("TOPLEFT", seedHeader, "BOTTOMLEFT", 0, -6)
     seedText:SetWidth(COLUMN_WIDTH)
     seedText:SetJustifyH("LEFT")
 
-    prevButton = button(page, "< Previous draw", 120, function()
-        local db = ns.Game.CharDB()
-        db.reroll = math.max(0, (db.reroll or 0) - 1)
-        ns.Game.Replan(true)
-    end)
-    prevButton:SetPoint("TOPLEFT", seedText, "BOTTOMLEFT", 0, -6)
-    local nextButton = button(page, "Next draw >", 120, function()
-        local db = ns.Game.CharDB()
-        db.reroll = (db.reroll or 0) + 1
-        ns.Game.Replan(true)
-    end)
-    nextButton:SetPoint("LEFT", prevButton, "RIGHT", 6, 0)
-    local freshButton = button(page, "Fresh plan", 120, function() ns.Game.Replan(true) end)
-    freshButton:SetPoint("TOPLEFT", prevButton, "BOTTOMLEFT", 0, -4)
-    local hereButton = button(page, "Plan from here", 120, function() ns.Game.Replan(false) end)
-    hereButton:SetPoint("LEFT", freshButton, "RIGHT", 6, 0)
+    local newButton = button(page, "New plan", 120, function() ns.Game.NewPlan() end)
+    newButton:SetPoint("TOPLEFT", seedText, "BOTTOMLEFT", 0, -6)
 
-    local dungeonHeader = header(page, "Dungeons", freshButton, -16)
+    local dungeonHeader = header(page, "Dungeons", newButton, -16)
     local dungeonScroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
     dungeonScroll:SetPoint("TOPLEFT", dungeonHeader, "BOTTOMLEFT", 0, -6)
     dungeonScroll:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 16, 16)
@@ -227,7 +259,7 @@ local function build()
     local c = Options.controls
     c.page, c.visits, c.variety, c.seed, c.route = page, visitsSlider, varietySlider, seedText, routeText
     c.skybornePack = packCheck
-    c.previousDraw, c.nextDraw, c.fresh, c.fromHere = prevButton, nextButton, freshButton, hereButton
+    c.newPlan, c.toast, c.minimap = newButton, toastCheck, minimapCheck
 
     page:SetScript("OnShow", function() Options.Refresh() end)
 end
@@ -250,9 +282,10 @@ function Options.Refresh()
     packCheck:SetChecked(game.SkybornePack())
     packCheck:SetEnabled(not game.IsSkyborne())
     local draw = game.CharDB().reroll or 0
-    seedText:SetText(string.format("%s, draw %d. The same seed always gives the same route; other draws give other routes.",
+    seedText:SetText(string.format("%s, draw %d. New plan draws a different route, setting out from your capital.",
         game.CharKey(), draw))
-    prevButton:SetEnabled(draw > 0)
+    toastCheck:SetChecked(s.toast ~= false)
+    minimapCheck:SetChecked(ns.Minimap.IsShown())
     buildDungeonRows(page.dungeonList)
     for _, row in ipairs(dungeonRows) do row.dropdown:GenerateMenu() end
     renderRoute()

@@ -19,7 +19,11 @@ function Panel.StopTitle(stop, catalog)
     local Game = ns.Game
     if stop.kind == "zone" then
         local title = Game.ZoneName(stop.zone)
-        if stop.visit > 1 then title = title .. " (visit " .. stop.visit .. ")" end
+        if stop.resumed then
+            title = title .. " (continued)"
+        elseif stop.visit > 1 then
+            title = title .. " (visit " .. stop.visit .. ")"
+        end
         return title
     elseif stop.kind == "dungeon" then
         local title = "Dungeon: " .. catalog.dungeons[stop.dungeon].name
@@ -54,10 +58,18 @@ local function render()
             lines[#lines + 1] = line
         end
         for _, id in ipairs(first.pickups or {}) do
-            lines[#lines + 1] = "   |cff7fbfffpick up|r  " .. questName(id)
+            lines[#lines + 1] = "   |cff7fbfffpick up for a dungeon|r  " .. (ns.Game.PickupText(id) or questName(id))
         end
         for _, id in ipairs(first.detours or {}) do
-            lines[#lines + 1] = "   |cff7fbfffdetour to pick up|r  " .. questName(id)
+            lines[#lines + 1] = "   |cff7fbfffdetour to pick up|r  " .. (ns.Game.PickupText(id) or questName(id))
+        end
+        -- Where the tour goes next and how to get into it, like a call-to-arms board.
+        local nextStop = plan.stops[2]
+        if nextStop then
+            lines[#lines + 1] = " "
+            lines[#lines + 1] = "|cffffd200Next:|r " .. Panel.StopTitle(nextStop, catalog)
+            local pointer = nextStop.kind == "zone" and not nextStop.resumed and ns.Game.PointerText(nextStop)
+            if pointer then lines[#lines + 1] = "   " .. pointer end
         end
         lines[#lines + 1] = " "
     end
