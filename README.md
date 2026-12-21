@@ -99,3 +99,7 @@ The smoke test's fake frames (`tools/fakeui.lua`) have only the methods each wid
 - **Level curve** is the original 1–60 curve. It totals 4,084,700 XP, matching Wowhead's Forever calculator, and Blizzard's lead designer said Forever did not change the curve.
 - **Within a zone** quests are ordered nearest-first from the quest giver, one quest at a time; batching accepts and turn-ins is not done yet.
 - No map pins or waypoints yet.
+
+## Credits
+
+Avatar (`docs/avatar.png`, source `docs/avatar.svg`): [Passport](https://game-icons.net/1x1/delapouite/passport.html) icon by Delapouite, from [game-icons.net](https://game-icons.net), licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Recoloured and set on a gradient.
