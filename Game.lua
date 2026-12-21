@@ -57,7 +57,11 @@ end
 local function character()
     local _, classToken = UnitClass("player")
     local _, _, raceId = UnitRace("player")
-    return { raceId = raceId, classToken = classToken, faction = UnitFactionGroup("player") }
+    local account = accountDB()
+    -- A Skyborne character means the account owns the Skyborne Heroic Pack.
+    if raceId == 95 or raceId == 96 then account.skybornePack = true end
+    return { raceId = raceId, classToken = classToken, faction = UnitFactionGroup("player"),
+        skybornePack = account.skybornePack or false }
 end
 
 local function completedQuests()
@@ -86,6 +90,24 @@ function Game.Catalog()
         catalog = ns.Catalog.Build(ns.LibQuestieDB, character())
     end
     return catalog
+end
+
+-- Account-wide: whether the Skyborne Heroic Pack is owned, which lets other races tour Zephras
+-- Isle. Changing it rebuilds the quest catalog.
+function Game.SkybornePack()
+    return accountDB().skybornePack or false
+end
+
+function Game.IsSkyborne()
+    local _, _, raceId = UnitRace("player")
+    return raceId == 95 or raceId == 96
+end
+
+function Game.SetSkybornePack(owned)
+    if Game.IsSkyborne() then owned = true end
+    accountDB().skybornePack = owned and true or false
+    catalog = nil
+    Game.Replan()
 end
 
 function Game.Plan()
@@ -164,6 +186,7 @@ local HELP = {
     "/sights dungeon <name> farm - a run every stop until it's grey for you",
     "/sights dungeon <name> off - stop planning it (e.g. you got your drops)",
     "/sights options - open the settings page",
+    "/sights skyborne on|off - whether you own the Skyborne Heroic Pack (lets other races tour Zephras Isle)",
     "/sights skip - move on from the current zone",
     "/sights fresh - new plan from your level and finished quests, setting out from your capital",
     "/sights reroll - like fresh, but draws a different route",
@@ -206,6 +229,16 @@ SlashCmdList.SIGHTSEER = function(input)
         settings.dungeons[id] = mode ~= "off" and mode or nil
         say(catalog.dungeons[id].name .. ": " .. mode .. ".")
         Game.Replan()
+    elseif command == "skyborne" then
+        rest = rest:lower()
+        if rest ~= "on" and rest ~= "off" then
+            return say("Skyborne Heroic Pack: " .. (Game.SkybornePack() and "owned" or "not owned") .. ". Use /sights skyborne on or off.")
+        end
+        if rest == "off" and Game.IsSkyborne() then
+            return say("This character is Skyborne, so the pack is owned.")
+        end
+        Game.SetSkybornePack(rest == "on")
+        say("Skyborne Heroic Pack: " .. (rest == "on" and "owned. Zephras Isle can be a tour stop." or "not owned. Zephras Isle is left out."))
     elseif command == "options" or command == "config" or command == "settings" then
         ns.Options.Open()
     elseif command == "fresh" then

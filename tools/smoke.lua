@@ -126,5 +126,16 @@ FakeUI.Click(c.fresh)
 FakeUI.Click(c.fromHere)
 check(State(c.route).text:find("Ends at level"), "fresh and from-here plans fill the route review")
 
+-- Skyborne Heroic Pack checkbox (a Tauren here, so it can be changed).
+check(State(c.skybornePack).enabled, "pack checkbox enabled for non-Skyborne")
+check(not State(c.skybornePack).checked, "pack starts not owned")
+check(not ns.Game.Catalog().byZone[16593], "no pack: no Zephras quests")
+FakeUI.Click(c.skybornePack)
+check(SightseerDB.skybornePack == true, "ticking the box saves the pack account-wide")
+check(ns.Game.Catalog().byZone[16593], "pack: Zephras quests return")
+slash("skyborne off")
+check(SightseerDB.skybornePack == false and not State(c.skybornePack).checked, "slash command clears it and the box follows")
+check(not ns.Game.Catalog().byZone[16593], "slash off: Zephras left out again")
+
 printed(string.format("%d smoke checks, %d failures", checks, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -142,6 +142,14 @@ local function hops(from, to)
     return nil
 end
 
+-- Zones that need a purchase for anyone but the races that start there. Zephras Isle: "Purchasing
+-- at minimum the Heroic pack is required to complete the zone campaign" (Warcraft Wiki,
+-- https://warcraft.wiki.gg/wiki/Zephras_Isle, read 2026-12-20). The game's API can't tell an
+-- addon whether the pack is owned, so it's a setting.
+Geography.packZone = {
+    [16593] = { natives = { [95] = true, [96] = true }, setting = "skybornePack" },
+}
+
 -- Zones off the continents, reached by airship from a landing that depends on faction.
 -- Zephras Isle: "Alliance players will get dropped off at Dalaran in Alterac Mountains, while
 -- Horde players land at the Skywatcher Plateau in northwestern Mulgore" (Warcraft Wiki,

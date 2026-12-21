@@ -7,7 +7,7 @@ ns.Options = Options
 
 local page, category
 local visitsSlider, varietySlider
-local seedText, prevButton, routeText, routeScroll
+local seedText, prevButton, routeText, routeScroll, packCheck
 local dungeonRows = {}
 
 -- The page's controls by name, for the offline smoke test. Filled in when the page is built;
@@ -154,7 +154,14 @@ local function build()
             end
         end)
 
-    local seedHeader = header(page, "Seed", varietySlider, -16)
+    packCheck = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    packCheck:SetPoint("TOPLEFT", varietySlider, "BOTTOMLEFT", -4, -8)
+    packCheck.Text:SetText("Skyborne Heroic Pack owned (all characters)")
+    packCheck:SetScript("OnClick", function(self)
+        ns.Game.SetSkybornePack(self:GetChecked())
+    end)
+
+    local seedHeader = header(page, "Seed", packCheck, -12)
     seedText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     seedText:SetPoint("TOPLEFT", seedHeader, "BOTTOMLEFT", 0, -6)
     seedText:SetWidth(COLUMN_WIDTH)
@@ -205,6 +212,7 @@ local function build()
 
     local c = Options.controls
     c.page, c.visits, c.variety, c.seed, c.route = page, visitsSlider, varietySlider, seedText, routeText
+    c.skybornePack = packCheck
     c.previousDraw, c.nextDraw, c.fresh, c.fromHere = prevButton, nextButton, freshButton, hereButton
 
     -- Blizzard calls OnRefresh when the page is shown.
@@ -227,6 +235,9 @@ function Options.Refresh(fromSettingsPanel)
     varietySlider:Init(s.variety or ns.Tour.defaults.variety, varietySlider.minValue,
         varietySlider.maxValue, varietySlider.steps, varietySlider.formatters)
     refreshing = false
+    -- Skyborne characters own the pack by definition; others can say whether the account does.
+    packCheck:SetChecked(game.SkybornePack())
+    packCheck:SetEnabled(not game.IsSkyborne())
     local draw = game.CharDB().reroll or 0
     seedText:SetText(string.format("%s, draw %d. The same seed always gives the same route; other draws give other routes.",
         game.CharKey(), draw))

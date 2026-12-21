@@ -64,6 +64,12 @@ local Button = inherit(Frame, {
     SetEnabled = function(self, enabled) state[self].enabled = enabled and true or false end,
 })
 
+-- SimpleCheckboxAPI (a CheckButton is a Button). A click toggles the check before OnClick runs.
+local CheckButton = inherit(Button, {
+    SetChecked = function(self, checked) state[self].checked = checked and true or false end,
+    GetChecked = function(self) return state[self].checked or false end,
+})
+
 -- SimpleScrollFrameAPI.
 local ScrollFrame = inherit(Frame, {
     SetScrollChild = function(self, child) state[self].scrollChild = child end,
@@ -95,6 +101,7 @@ local WIDGETS = {
     Button = Button,
     ScrollFrame = ScrollFrame,
     DropdownButton = DropdownButton,
+    CheckButton = CheckButton,
     FontString = FontString,
 }
 
@@ -126,6 +133,7 @@ local MinimalSlider = {
 local TEMPLATES = {
     BasicFrameTemplateWithInset = { children = { TitleText = "FontString" } },   -- BaseBasicFrameTemplate
     UIPanelButtonTemplate = {},
+    UICheckButtonTemplate = { children = { Text = "FontString" } },   -- CheckButtonTemplates.xml
     UIPanelScrollFrameTemplate = {},
     WowStyle1DropdownTemplate = {},
     MinimalSliderWithSteppersTemplate = { methods = MinimalSlider },
@@ -183,6 +191,7 @@ function FakeUI.Click(button)
     local s = state[button]
     assert(s.enabled, "clicked a disabled button")
     assert(s.scripts.OnClick, "button has no OnClick")
+    if s.widgetType == "CheckButton" then s.checked = not s.checked end
     s.scripts.OnClick(button, "LeftButton")
 end
 

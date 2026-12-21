@@ -117,6 +117,34 @@ do
     check(not tauren.byZone[16606] and not tauren.byZone[0], "no battleground or zone-0 quests in the catalog")
 end
 
+-- Skyborne Heroic Pack: other races tour Zephras Isle only when the account owns it.
+do
+    local function zephras(raceId, faction, pack)
+        local c = Catalog.Build(L, { raceId = raceId, classToken = "MAGE", faction = faction, skybornePack = pack })
+        return #(c.byZone[16593] or {})
+    end
+    check(zephras(1, "Alliance", false) == 0, "no pack: humans get no Zephras quests")
+    check(zephras(1, "Alliance", true) > 50, "pack: humans can tour Zephras")
+    check(zephras(95, "Alliance", false) > 50, "Skyborne always get Zephras")
+end
+
+-- New characters do their own starting zone first, wherever they stand and whatever was locked in.
+do
+    local starts = { {1,"WARRIOR","Alliance"}, {2,"WARRIOR","Horde"}, {3,"WARRIOR","Alliance"}, {4,"WARRIOR","Alliance"},
+        {5,"WARRIOR","Horde"}, {6,"WARRIOR","Horde"}, {7,"WARRIOR","Alliance"}, {8,"WARRIOR","Horde"},
+        {95,"MAGE","Alliance"}, {96,"MAGE","Horde"} }
+    for _, s in ipairs(starts) do
+        local c = Catalog.Build(L, { raceId = s[1], classToken = s[2], faction = s[3] })
+        local home = ns.Geography.startZone[s[1]]
+        local capital = ns.Geography.capital[s[3]]
+        for _, opts in ipairs({ { position = capital }, { position = capital, currentZone = 17 }, {} }) do
+            opts.level, opts.seed = 1, 7
+            local plan = Tour.Plan(c, opts)
+            check(plan.stops[1].zone == home, "race " .. s[1] .. " starts at home (" .. home .. ") not " .. tostring(plan.stops[1].zone))
+        end
+    end
+end
+
 -- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
 local firsts = {}
 local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done

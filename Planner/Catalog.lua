@@ -276,8 +276,15 @@ function Catalog.Build(LibQuestieDB, character)
                 local fz, fx, fy = finisherZone(id)
                 if fz == q.zone then q.x, q.y = fx, fy else q.x, q.y = nil, nil end
             end
+            local pack = q.zone and Geography.packZone[q.zone]
             -- Zone 0 holds unfinished and placeholder quests ("REUSE ME", "<NYI>").
-            if q.zone and q.zone ~= 0 then quests[id] = q else excluded[id] = "nowhere" end
+            if not q.zone or q.zone == 0 then
+                excluded[id] = "nowhere"
+            elseif pack and not pack.natives[character.raceId] and not character[pack.setting] then
+                excluded[id] = "pack"
+            else
+                quests[id] = q
+            end
         end
     end
 

@@ -45,16 +45,21 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 /sights dungeons                         list dungeons and their mob levels
 /sights dungeon <name> once|farm|off     off when you've got your drops
 /sights options                          open the settings page
+/sights skyborne on|off                  whether the account owns the Skyborne Heroic Pack
 /sights skip                             move on from the current zone
 /sights fresh                            new plan from your level and finished quests, setting out from your capital
 /sights reroll                           like fresh, but draws a different route
 ```
 
+## New characters
+
+Up to level 5, the tour always starts with the character's own starting zone, whatever the plan mode or where they stand: no trekking to another race's start. The tour picks up from whatever level that zone leaves them at, which varies with the zone's size (about 12 to 13.5).
+
 ## Settings page
 
 Options > AddOns > Sightseer, the Settings button on the tour window, or `/sights options`. Everything on it is per character:
 
-- **Route:** sliders for visits per zone and variety. The plan redraws when you let go.
+- **Route:** sliders for visits per zone and variety. The plan redraws when you let go. The Skyborne Heroic Pack checkbox applies to every character on the account (always on for Skyborne).
 - **Seed:** the character's seed and current draw, with Previous/Next draw (same as `reroll`), Fresh plan (from your capital) and Plan from here.
 - **Dungeons:** every dungeon with its level range, each set to Off, Once or Farm.
 - **Route for this draw:** the whole tour, stop by stop with levels, so you can step through draws and keep one you like.
@@ -82,7 +87,7 @@ The smoke test's fake frames (`tools/fakeui.lua`) have only the methods each wid
 ## Known gaps and assumptions
 
 - **Untested in game.** Panel layout and the event-driven refresh are unverified.
-- **Zephras Isle** is open to every race: the Warcraft Wiki says all players can fly there from Dalaran (Alliance) or Skywatcher Plateau in Mulgore (Horde), and 70 of its quests have no race limit. Travel is costed through each faction's landing. Finishing its campaign needs the Skyborne Heroic Pack, and nothing in the game's API tells an addon whether you own it, so a non-Skyborne character without the pack may meet a quest it can't finish. Use `/sights skip` there.
+- **Zephras Isle** is open to every race (the Warcraft Wiki says all players can fly there from Dalaran or Mulgore), but finishing its campaign needs the Skyborne Heroic Pack, and the game's API can't tell an addon whether you own it. So it's an account-wide setting: the checkbox on the settings page or `/sights skyborne on|off`. It turns on by itself when a Skyborne character logs in. Without it, other races leave Zephras out.
 - **Published dungeon ranges** may lag Forever patches; Shaper's Terrace's wiki page gives both 55–60 and 58–60 (55–60 used).
 - **Forever-only zones:** Riverglades and Shen'dralas take their neighbours from their Warcraft Wiki pages (cited in `Planner/Geography.lua`). Shen'dralas lists only Desolace, though the wiki also places it between Feralas and Mulgore. Darkspear Islands is a battleground in Forever and is excluded.
 - **Level curve** is the original 1–60 curve. It totals 4,084,700 XP, matching Wowhead's Forever calculator, and Blizzard's lead designer said Forever did not change the curve.
