@@ -44,7 +44,7 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 /sights variety 0-1
 /sights dungeons                         list dungeons and their mob levels
 /sights dungeon <name> once|farm|off     off when you've got your drops
-/sights options                          open the settings page
+/sights options                          open the settings window
 /sights skyborne on|off                  whether the account owns the Skyborne Heroic Pack
 /sights skip                             move on from the current zone
 /sights fresh                            new plan from your level and finished quests, setting out from your capital
@@ -63,7 +63,7 @@ Grey quests still pay half XP in Forever, so the planner won't make a stop where
 
 ## Settings page
 
-Options > AddOns > Sightseer, the Settings button on the tour window, or `/sights options`. Everything on it is per character:
+Sightseer's own window: the Settings button on the tour window, or `/sights options`. Options > AddOns > Sightseer only points there. The controls stay out of Blizzard's settings panel because that panel is protected: addon code running inside it can leave it unable to save key bindings when it closes. Everything in the window is per character, except the Skyborne Heroic Pack checkbox, which covers the whole account:
 
 - **Route:** sliders for visits per zone and variety. The plan redraws when you let go. The Skyborne Heroic Pack checkbox applies to every character on the account (always on for Skyborne).
 - **Seed:** the character's seed and current draw, with Previous/Next draw (same as `reroll`), Fresh plan (from your capital) and Plan from here.

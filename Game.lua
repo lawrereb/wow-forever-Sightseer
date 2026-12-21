@@ -11,8 +11,19 @@ local catalog, plan
 local turnedIn = {}
 local refreshQueued = false
 
+-- Name-Realm. GetRealmName can come back empty in Forever, so try the other realm sources.
+local function realmName()
+    local realm = GetNormalizedRealmName and GetNormalizedRealmName()
+    if not realm or realm == "" then realm = GetRealmName() end
+    if not realm or realm == "" then realm = select(2, UnitFullName("player")) end
+    if realm == "" then realm = nil end
+    return realm
+end
+
 local function charKey()
-    return (UnitName("player") or "?") .. "-" .. (GetRealmName() or "?")
+    local name, realm = UnitName("player") or "?", realmName()
+    if not realm then return name end
+    return name .. "-" .. realm
 end
 
 local function say(text)
@@ -34,6 +45,12 @@ Game.CharKey = charKey
 local function accountDB()
     SightseerDB = SightseerDB or {}
     SightseerDB.tours = SightseerDB.tours or {}
+    -- Early versions saved "Name-" when the realm came back empty; move those to the full key.
+    local key = charKey()
+    local old = (UnitName("player") or "?") .. "-"
+    if key ~= old and SightseerDB.tours[old] and not SightseerDB.tours[key] then
+        SightseerDB.tours[key], SightseerDB.tours[old] = SightseerDB.tours[old], nil
+    end
     return SightseerDB
 end
 
@@ -108,6 +125,27 @@ function Game.SetSkybornePack(owned)
     accountDB().skybornePack = owned and true or false
     catalog = nil
     Game.Replan()
+end
+
+-- One line on what the plan does with a dungeon, so flagging one always gets an answer.
+function Game.DescribeDungeon(id)
+    local info, mode = catalog.dungeons[id], charDB().settings.dungeons[id]
+    if not mode then return info.name .. ": off." end
+    local runs, first = 0, nil
+    for i, stop in ipairs(plan and plan.stops or {}) do
+        if stop.kind == "dungeon" and stop.dungeon == id then
+            runs = runs + 1
+            first = first or { index = i, level = stop.arrive }
+        end
+    end
+    if runs == 0 then
+        return string.format("%s: %s, but it's grey for you, so no runs are planned.", info.name, mode)
+    end
+    local when = first.index == 1 and "now" or string.format("at about level %.0f (stop %d)", first.level, first.index)
+    if mode == "farm" then
+        return string.format("%s: farm, %d runs planned, the first %s.", info.name, runs, when)
+    end
+    return string.format("%s: once, planned %s.", info.name, when)
 end
 
 function Game.Plan()
@@ -185,7 +223,7 @@ local HELP = {
     "/sights dungeon <name> once - one run, timed for its quests",
     "/sights dungeon <name> farm - a run every stop until it's grey for you",
     "/sights dungeon <name> off - stop planning it (e.g. you got your drops)",
-    "/sights options - open the settings page",
+    "/sights options - open the settings window",
     "/sights skyborne on|off - whether you own the Skyborne Heroic Pack (lets other races tour Zephras Isle)",
     "/sights skip - move on from the current zone",
     "/sights fresh - new plan from your level and finished quests, setting out from your capital",
@@ -227,8 +265,8 @@ SlashCmdList.SIGHTSEER = function(input)
         local id = findDungeon(name)
         if not id then return say("No dungeon matches \"" .. name .. "\". Try /sights dungeons.") end
         settings.dungeons[id] = mode ~= "off" and mode or nil
-        say(catalog.dungeons[id].name .. ": " .. mode .. ".")
         Game.Replan()
+        say(Game.DescribeDungeon(id))
     elseif command == "skyborne" then
         rest = rest:lower()
         if rest ~= "on" and rest ~= "off" then

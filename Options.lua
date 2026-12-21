@@ -111,6 +111,7 @@ local function buildDungeonRows(parent)
                     function()
                         settings().dungeons[id] = mode
                         ns.Game.Replan()
+                        print("|cff7fbfffSightseer|r: " .. ns.Game.DescribeDungeon(id))
                     end)
             end
         end)
@@ -120,12 +121,25 @@ local function buildDungeonRows(parent)
     parent:SetHeight(#ids * 26 + 10)
 end
 
+-- Sightseer's settings live in their own window, not inside Blizzard's settings panel: that
+-- panel is protected, and addon code running inside it (opening it, or our dropdown menus) can
+-- leave it unable to save key bindings when it closes ("blocked action").
 local function build()
-    page = CreateFrame("Frame")
+    page = CreateFrame("Frame", "SightseerOptionsFrame", UIParent, "BasicFrameTemplateWithInset")
+    page:SetSize(COLUMN_WIDTH * 2 + 90, 560)
+    page:SetPoint("CENTER")
+    page:SetMovable(true)
+    page:EnableMouse(true)
+    page:RegisterForDrag("LeftButton")
+    page:SetScript("OnDragStart", page.StartMoving)
+    page:SetScript("OnDragStop", page.StopMovingOrSizing)
+    page:SetClampedToScreen(true)
+    page.TitleText:SetText("Sightseer settings")
+    tinsert(UISpecialFrames, "SightseerOptionsFrame")
     page:Hide()
 
     local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetPoint("TOPLEFT", 16, -32)
     title:SetText("Sightseer")
     local who = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     who:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
@@ -196,7 +210,7 @@ local function build()
 
     -- Right column: the full route of the current draw.
     local routeTitle = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    routeTitle:SetPoint("TOPLEFT", page, "TOPLEFT", COLUMN_WIDTH + 50, -50)
+    routeTitle:SetPoint("TOPLEFT", page, "TOPLEFT", COLUMN_WIDTH + 50, -66)
     routeTitle:SetText("Route for this draw")
     routeScroll = CreateFrame("ScrollFrame", nil, page, "UIPanelScrollFrameTemplate")
     routeScroll:SetPoint("TOPLEFT", routeTitle, "BOTTOMLEFT", 0, -6)
@@ -215,15 +229,12 @@ local function build()
     c.skybornePack = packCheck
     c.previousDraw, c.nextDraw, c.fresh, c.fromHere = prevButton, nextButton, freshButton, hereButton
 
-    -- Blizzard calls OnRefresh when the page is shown.
-    function page:OnRefresh()
-        Options.Refresh(true)
-    end
+    page:SetScript("OnShow", function() Options.Refresh() end)
 end
 
 -- Brings every control in line with the saved settings and the current plan.
-function Options.Refresh(fromSettingsPanel)
-    if not page or not (page:IsShown() or fromSettingsPanel) then return end
+function Options.Refresh()
+    if not page or not page:IsShown() then return end
     local game = ns.Game
     if not game.Catalog() then return end
     if not game.Plan() then game.Replan() return end
@@ -248,14 +259,27 @@ function Options.Refresh(fromSettingsPanel)
 end
 
 function Options.Open()
-    if category then Settings.OpenToCategory(category:GetID()) end
+    if not page then build() end
+    if page:IsShown() then page:Hide() else page:Show() end
 end
 
+-- Blizzard's AddOns list gets a plain page that only says where the settings are: no controls
+-- and no code of ours runs inside the protected panel.
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function()
     if not ns.LibQuestieDB then return end
     build()
-    category = Settings.RegisterCanvasLayoutCategory(page, "Sightseer")
+    local info = CreateFrame("Frame")
+    local heading = info:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    heading:SetPoint("TOPLEFT", 16, -16)
+    heading:SetText("Sightseer")
+    local text = info:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    text:SetPoint("TOPLEFT", heading, "BOTTOMLEFT", 0, -10)
+    text:SetWidth(520)
+    text:SetJustifyH("LEFT")
+    text:SetText("Sightseer's settings have their own window. Close this panel, then type /sights options or click Settings on the tour window (/sights).")
+    category = Settings.RegisterCanvasLayoutCategory(info, "Sightseer")
     Settings.RegisterAddOnCategory(category)
+    Options.controls.infoPage = info
 end)

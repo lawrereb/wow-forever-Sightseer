@@ -18,7 +18,10 @@ local printed = print
 print = function(...) chat[#chat + 1] = table.concat({ ... }, " ") end
 
 UnitName = function() return "Shaamon" end
-GetRealmName = function() return "Test" end
+-- Forever has been seen returning an empty realm from GetRealmName.
+GetRealmName = function() return "" end
+GetNormalizedRealmName = function() return "Mortivaine" end
+UnitFullName = function() return "Shaamon", nil end
 UnitClass = function() return "Warrior", "WARRIOR" end
 UnitRace = function() return "Tauren", "Tauren", 6 end
 UnitFactionGroup = function() return "Horde" end
@@ -30,6 +33,8 @@ C_QuestLog = { GetAllCompletedQuestIDs = function() return {} end, IsOnQuest = f
     IsQuestFlaggedCompleted = function() return false end }
 C_Timer = { After = function(_, fn) fn() end }
 SlashCmdList = {}
+-- An entry saved by the old key format, before the realm fix.
+SightseerDB = { tours = { ["Shaamon-"] = { transitions = { "1>2" } } } }
 
 local failures, checks = 0, 0
 local function check(ok, what)
@@ -59,6 +64,10 @@ check(said("/sights options"), "help lists the options command")
 slash("dungeons")
 check(said("Scarlet Monastery: Cathedral"), "dungeon list includes the SM wings")
 slash("dungeon scarlet farm")
+check(said("Scarlet Monastery: Cathedral: farm, %d+ runs planned") or said("Scarlet Monastery: %a+: farm, %d+ runs planned"),
+    "flagging a dungeon says where its runs landed")
+slash("dungeon ragefire once")
+check(said("Ragefire Chasm: once, but it's grey for you"), "a grey dungeon says no runs are planned")
 slash("dungeon nosuchplace farm")
 check(said("No dungeon matches"), "unknown dungeon is reported")
 slash("visits 2")
@@ -74,11 +83,17 @@ slash("reroll")
 slash("reroll")
 check(State(panel.text).text ~= panelText, "fresh and reroll change the tour")
 
--- Settings page, opened from the tour window's button.
-check(FakeUI.categories[1] and FakeUI.categories[1].registered, "settings page registered")
-FakeUI.Click(panel.settingsButton)
+-- Settings window, opened from the tour window's button. Blizzard's panel only gets an info page.
 local c = ns.Options.controls
-check(FakeUI.opened and FakeUI.opened.frame == c.page, "Settings button opens the page")
+check(FakeUI.categories[1] and FakeUI.categories[1].registered, "info page registered with Blizzard's panel")
+check(FakeUI.categories[1].frame == c.infoPage and c.infoPage ~= c.page, "Blizzard's panel holds the info page, not the settings")
+check(not State(c.page).shown, "settings window starts hidden")
+FakeUI.Click(panel.settingsButton)
+check(State(c.page).shown, "Settings button opens Sightseer's own settings window")
+check(FakeUI.opened == nil, "Blizzard's settings panel is never opened by the addon")
+check(State(c.page.TitleText).text == "Sightseer settings", "settings window has its title")
+check(State(c.seed).text:find("Shaamon%-Mortivaine"), "character key has the realm even when GetRealmName is empty")
+check(SightseerDB.tours["Shaamon-Mortivaine"] and not SightseerDB.tours["Shaamon-"], "old realmless entry moved to the full key")
 
 local settings = SightseerCharDB.settings
 check(State(c.visits).value == settings.visitsPerZone, "visits slider shows the saved value")
@@ -107,6 +122,7 @@ check(settings.dungeons[cathedral] == nil, "choosing Off clears the flag")
 radios = State(c.dungeons[cathedral]).radios
 radios[2].setSelected()
 check(settings.dungeons[cathedral] == "once", "choosing Once saves")
+check(said("Scarlet Monastery: Cathedral: once, planned"), "choosing from the menu says where the run landed")
 
 check((State(c.route).text or ""):find("Ends at level"), "route review lists the tour")
 -- Draw buttons plan fresh (from the capital), so compare draws with draws.

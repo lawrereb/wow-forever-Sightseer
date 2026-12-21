@@ -28,8 +28,19 @@ local Region = {
     SetSize = function(self, w, h) state[self].width, state[self].height = w, h end,
     SetWidth = function(self, w) state[self].width = w end,
     SetHeight = function(self, h) state[self].height = h end,
-    Show = function(self) state[self].shown = true end,
-    Hide = function(self) state[self].shown = false end,
+    -- OnShow/OnHide fire when visibility changes, as in the game.
+    Show = function(self)
+        local s = state[self]
+        if s.shown then return end
+        s.shown = true
+        if s.scripts.OnShow then s.scripts.OnShow(self) end
+    end,
+    Hide = function(self)
+        local s = state[self]
+        if not s.shown then return end
+        s.shown = false
+        if s.scripts.OnHide then s.scripts.OnHide(self) end
+    end,
     IsShown = function(self) return state[self].shown end,
     SetScript = function(self, name, fn) state[self].scripts[name] = fn end,
     EnableMouse = function() end,
