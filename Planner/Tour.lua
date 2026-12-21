@@ -24,6 +24,7 @@ local REQUIRED_COVERAGE = { 0.75, 0.45, 0.25 }
 
 local MAX_STOPS = 250
 local MIN_STOP_QUESTS = 6
+local MAX_GREY_SHARE = 0.5
 
 local function setting(options, key)
     local s = options.settings or {}
@@ -159,7 +160,7 @@ function Tour.Plan(catalog, options)
                 if not taken[i] and q.req <= sim.level and not (q.maxLevel and sim.level > q.maxLevel) then
                     taken[i] = true
                     covered = covered + 1
-                    if sim.level - q.level >= 6 then grey = grey + 1 end
+                    if q.level <= XP.GreyLevel(sim.level) then grey = grey + 1 end
                     XP.Gain(sim, XP.QuestReward(q.xp, q.level, sim.level) * (1 + mobXPFactor))
                     progress = true
                 end
@@ -192,6 +193,10 @@ function Tour.Plan(catalog, options)
         local p = project(zone)
         if not p then return nil end
         if not ignoreVisitLimit and p.covered < MIN_STOP_QUESTS then return nil end
+        -- No stop where most of the work would be grey (grey quests still pay half in Forever,
+        -- so without this, dense low zones get swept late). Only the fallback, used when
+        -- nothing else qualifies, may still pick one.
+        if not ignoreVisitLimit and p.greyShare > MAX_GREY_SHARE then return nil end
 
         for dungeonId in pairs(flagged) do
             for _, q in ipairs(catalog.byDungeon[dungeonId] or {}) do

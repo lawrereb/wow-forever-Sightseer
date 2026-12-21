@@ -55,6 +55,12 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 
 Up to level 5, the tour always starts with the character's own starting zone, whatever the plan mode or where they stand: no trekking to another race's start. The tour picks up from whatever level that zone leaves them at, which varies with the zone's size (about 12 to 13.5).
 
+Other races' starting zones can come up afterwards as ordinary stops, usually right after the home zone at about level 12, while most of their quests are still worth doing.
+
+## Grey quests
+
+Grey quests still pay half XP in Forever, so the planner won't make a stop where more than half the quests would be grey. That keeps it from sweeping dense low-level zones late. Only the fallback, used when nothing else qualifies, may still pick one.
+
 ## Settings page
 
 Options > AddOns > Sightseer, the Settings button on the tour window, or `/sights options`. Everything on it is per character:

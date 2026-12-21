@@ -145,6 +145,26 @@ do
     end
 end
 
+-- No ordinary stop where most of the work is grey. The rule judges quests as the level rises
+-- through the stop, this check at arrival, so allow a little slack.
+do
+    local worst, stops = 0, 0
+    for n = 1, 10 do
+        local plan = Tour.Plan(tauren, { level = 1, seed = Util.HashString("Grey" .. n) })
+        for i, stop in ipairs(plan.stops) do
+            if stop.kind == "zone" and i > 1 and not stop.extra and #stop.quests > 0 then
+                local grey = 0
+                for _, id in ipairs(stop.quests) do
+                    if tauren.quests[id].level <= ns.XP.GreyLevel(math.floor(stop.arrive)) then grey = grey + 1 end
+                end
+                worst = math.max(worst, grey / #stop.quests)
+                stops = stops + 1
+            end
+        end
+    end
+    check(stops > 50 and worst <= 0.65, string.format("no mostly-grey stops (worst %.0f%% over %d stops)", worst * 100, stops))
+end
+
 -- Fresh plans: alts at the same level with the same finished quests, no position, still spread out.
 local firsts = {}
 local done30 = Tour.Plan(tauren, { level = 1, seed = 1 }).done
