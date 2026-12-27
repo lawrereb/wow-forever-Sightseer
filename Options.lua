@@ -29,7 +29,7 @@ local function settings()
 end
 
 local function heading(text, y)
-    local label = Style.Text(list, "GameFontNormal", color.brass)
+    local label = Style.Text(list, "GameFontNormal", color.accent)
     label:SetPoint("TOPLEFT", 0, -y)
     label:SetText(text)
     local line = Style.Fill(list, "BACKGROUND", color.line)
@@ -82,7 +82,7 @@ local function buildDungeonRow(id, info)
         ns.Game.Say(ns.Game.DescribeDungeon(id))
     end)
     row.modes:SetPoint("TOPRIGHT", 0, -1)
-    row.name:SetScript("OnEnter", function() label:SetTextColor(unpack(color.brass)) end)
+    row.name:SetScript("OnEnter", function() label:SetTextColor(unpack(color.accent)) end)
     row.name:SetScript("OnLeave", function() label:SetTextColor(unpack(color.text)) end)
     row.name:SetScript("OnClick", function()
         row.open = not row.open

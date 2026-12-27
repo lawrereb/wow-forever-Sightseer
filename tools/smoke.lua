@@ -24,7 +24,7 @@ GetNormalizedRealmName = function() return "Mortivaine" end
 UnitFullName = function() return "Shaamon", nil end
 UnitClass = function() return "Warrior", "WARRIOR" end
 UnitRace = function() return "Tauren", "Tauren", 6 end
-UnitFactionGroup = function() return "Horde" end
+UnitFactionGroup = function() return os.getenv("FACTION") or "Horde" end
 UnitLevel = function() return tonumber(os.getenv("LEVEL") or 12) end
 UnitXP = function() return 0 end
 InCombatLockdown = function() return false end
@@ -91,6 +91,8 @@ check(State(panel.frame).shown and State(panel.views.journey).shown, "window ope
 check(State(panel.frame).strata == "DIALOG" and State(panel.frame).toplevel and State(panel.frame).raised,
     "window opens above the rest of the UI")
 check(State(panel.frame.title).text == "Sightseer", "window has its title")
+local back = State(State(panel.frame).children[1]).color
+check((back[1] > back[3]) == (UnitFactionGroup() == "Horde"), "maroon for Horde, blue for Alliance")
 check(ns.Panel.ListText():find("Here in Area215"), "window shows what's left where you stand")
 check(State(hero.eyebrow).text == "WHERE TO NEXT?", "before any pick, the banner says how to get one")
 FakeUI.Click(panel.next)

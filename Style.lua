@@ -1,7 +1,6 @@
 local addonName, ns = ...
 
--- The look shared by the window and the pop-up: night blue, brass and off-white, after the
--- addon's passport icon. Nothing here uses Blizzard's window, close button or dropdown
+-- The look shared by the window and the pop-up, coloured by the character's faction. Nothing here uses Blizzard's window, close button or dropdown
 -- templates: in gamepad mode those run Blizzard's focus code from addon code, which later gets
 -- Blizzard's own protected calls blocked in Sightseer's name.
 local Style = {}
@@ -9,18 +8,47 @@ ns.Style = Style
 
 Style.ICON = "Interface\\AddOns\\Sightseer\\media\\icon.png"   -- PNGs need the extension
 
-Style.color = {
-    window = { 0.035, 0.05, 0.095, 0.97 },
-    header = { 0.06, 0.085, 0.155, 1 },
-    card = { 0.075, 0.1, 0.175, 1 },
-    cardHover = { 0.12, 0.16, 0.26, 1 },
-    line = { 0.2, 0.25, 0.37, 1 },
-    brass = { 0.945, 0.76, 0.294, 1 },
-    brassHover = { 1, 0.86, 0.47, 1 },
-    ink = { 0.07, 0.08, 0.13 },
-    text = { 0.93, 0.92, 0.88 },
-    muted = { 0.6, 0.65, 0.75 },
+local PALETTES = {
+    -- Night blue and brass, after the passport icon.
+    Alliance = {
+        window = { 0.035, 0.05, 0.095, 0.97 },
+        header = { 0.06, 0.085, 0.155, 1 },
+        card = { 0.075, 0.1, 0.175, 1 },
+        cardHover = { 0.12, 0.16, 0.26, 1 },
+        line = { 0.2, 0.25, 0.37, 1 },
+        accent = { 0.945, 0.76, 0.294, 1 },
+        accentHover = { 1, 0.86, 0.47, 1 },
+        ink = { 0.07, 0.08, 0.13 },
+        text = { 0.93, 0.92, 0.88 },
+        muted = { 0.6, 0.65, 0.75 },
+    },
+    -- Maroon and burnished copper-gold.
+    Horde = {
+        window = { 0.1, 0.028, 0.035, 0.97 },
+        header = { 0.19, 0.045, 0.055, 1 },
+        card = { 0.2, 0.065, 0.07, 1 },
+        cardHover = { 0.31, 0.1, 0.1, 1 },
+        line = { 0.42, 0.17, 0.15, 1 },
+        accent = { 0.93, 0.64, 0.33, 1 },
+        accentHover = { 1, 0.76, 0.47, 1 },
+        ink = { 0.13, 0.04, 0.04 },
+        text = { 0.95, 0.91, 0.86 },
+        muted = { 0.76, 0.62, 0.58 },
+    },
 }
+
+-- The colours in use. Filled in place at login, before any window is built, so files can keep
+-- a reference to it.
+Style.color = {}
+function Style.UseFaction(faction)
+    for name, value in pairs(PALETTES[faction] or PALETTES.Alliance) do Style.color[name] = value end
+end
+Style.UseFaction()
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("PLAYER_LOGIN")
+loader:SetScript("OnEvent", function() Style.UseFaction((UnitFactionGroup("player"))) end)
+
 local color = Style.color
 
 function Style.Fill(parent, layer, fill, sublevel)
@@ -50,11 +78,11 @@ function Style.Text(parent, font, fill)
     return text
 end
 
--- A flat button. `primary` is the brass one; there is one per view.
+-- A flat button. `primary` is the accent-coloured one; there is one per view.
 function Style.Button(parent, label, width, height, primary, onClick)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(width, height)
-    local rest, hover = primary and color.brass or color.card, primary and color.brassHover or color.cardHover
+    local rest, hover = primary and color.accent or color.card, primary and color.accentHover or color.cardHover
     local back = Style.Fill(button, "BACKGROUND", rest)
     back:SetAllPoints()
     if not primary then Style.Outline(button, color.line) end
@@ -90,7 +118,7 @@ function Style.Check(parent, label, width, onChange)
         self:SetEnabled(usable)
         self:SetAlpha(usable and 1 or 0.5)
     end
-    check:SetScript("OnEnter", function(self) self.Label:SetTextColor(unpack(color.brass)) end)
+    check:SetScript("OnEnter", function(self) self.Label:SetTextColor(unpack(color.accent)) end)
     check:SetScript("OnLeave", function(self) self.Label:SetTextColor(unpack(color.text)) end)
     check:SetScript("OnClick", function(self)
         self:SetOn(not self.on)
@@ -132,7 +160,7 @@ function Style.Segments(parent, choices, width, height, onPick)
             local button = self.buttons[i]
             button.lit = choice[1] == value
             -- An unset "off" stays quiet, so the flags that are set stand out.
-            local fill = button.lit and (value == nil and color.line or color.brass) or color.card
+            local fill = button.lit and (value == nil and color.line or color.accent) or color.card
             button.Back:SetColorTexture(unpack(fill))
             button.Label:SetTextColor(unpack(button.lit and value ~= nil and color.ink or button.lit and color.text or color.muted))
         end

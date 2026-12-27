@@ -64,7 +64,7 @@ Up to level 5, the pick is always the character's own starting zone: no trekking
 
 ## The window
 
-One window that opens above the rest of the UI. Settings swap in place of the journey, so nothing opens on top of it. Drag it by its header; it remembers where you left it.
+One window that opens above the rest of the UI. Settings swap in place of the journey, so nothing opens on top of it. Drag it by its header; it remembers where you left it. Alliance characters get night blue and brass, Horde maroon and copper-gold.
 
 - **Next stop:** the pick on its own zone map, with a pin on the quest giver to head for, and roughly the levels it would take you through.
 - **Getting there:** a breadcrumb quest given where you are or one border away, or the quest giver who hands out most of that zone's quests, with coordinates.
