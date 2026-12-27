@@ -64,21 +64,31 @@ Up to level 5, the pick is always the character's own starting zone: no trekking
 
 ## The window
 
-- **Here:** the quests left for you where you stand (done, in log, to do), class quests marked.
-- **Next:** the pick, with roughly the levels it would take you through and how to get in, like a call-to-arms board: a breadcrumb quest given where you are or one border away, or the quest giver who hands out most of that zone's quests, with coordinates. Then class quests nearby, dungeon quests to pick up there, and any flagged dungeon that comes to its level during the visit. Two runners-up are named underneath.
+One window that opens above the rest of the UI. Settings swap in place of the journey, so nothing opens on top of it. Drag it by its header; it remembers where you left it.
+
+- **Next stop:** the pick on its own zone map, with a pin on the quest giver to head for, and roughly the levels it would take you through.
+- **Getting there:** a breadcrumb quest given where you are or one border away, or the quest giver who hands out most of that zone's quests, with coordinates.
+- **Along the way:** class quests nearby, dungeon quests to pick up there, and any flagged dungeon that comes to its level during the visit. Two runners-up follow.
+- **Here:** the quests left for you where you stand, with class quests and ones in your log marked.
 - **Move-on pop-up:** when you turn in the last quest that's left for you in a zone, it picks the next one and pops up with the pick and how to get there. Click it to open the window.
 
 ## Grey quests
 
 Grey quests still pay half XP in Forever, so the planner won't make a stop where more than half the quests would be grey. That keeps it from sweeping dense low-level zones late. Only the fallback, used when nothing else qualifies, may still pick one.
 
-## Settings window
+## Settings
 
-Sightseer's own window: right-click the minimap button, the Settings button on the window, or `/sights options`. Options > AddOns > Sightseer only points there. The controls stay out of Blizzard's settings panel because that panel is protected: addon code running inside it can leave it unable to save key bindings when it closes.
+Right-click the minimap button, the Settings button on the window, or `/sights options`.
 
-- **Where to next?:** the variety slider, the pop-up checkbox (with a Preview button), the minimap button checkbox, and the Skyborne Heroic Pack checkbox (account-wide; always on for Skyborne).
-- **Dungeons:** every dungeon with its level range, each set to Off, Once or Farm. Changing a flag makes a new pick around it.
-- **Dungeon quests:** for each flagged dungeon, every quest you can still get: giver, zone, coordinates and the level it opens at, so you can pick them up in time.
+- **Picking a zone:** the variety slider and the pop-up tick box (with a Preview button).
+- **All characters:** the minimap button and the Skyborne Heroic Pack (always on for Skyborne).
+- **Dungeons:** every dungeon with its level range, each set to Off, Once or Farm. Changing a flag makes a new pick around it. Click a dungeon's name for the quests you can still get for it: giver, zone, coordinates and the level each opens at.
+
+## Blocked actions
+
+In gamepad mode, Blizzard's close button, dropdown menus and settings panel run its controller focus code. Started from an addon, that code goes on to make protected calls the game then blocks in the addon's name, and Blizzard's close button also refuses addon windows in combat. So Sightseer uses none of them: its controls are its own (`Style.lua`), and it registers nothing with Options > AddOns.
+
+If the game still blocks something in Sightseer's name, the action, time and calling code are kept in `SightseerDB.blocked` (the last 20), written to `WTF/Account/<account>/SavedVariables/Sightseer.lua` on `/reload` or logout.
 
 Picks never read what's in your quest log; they use your level, finished quests and where you stand.
 
@@ -92,6 +102,7 @@ Need a QuestieDB checkout in `.sources/QuestieDB` (`git clone https://github.com
 tools/plan.sh --race=6 --class=WARRIOR --name=Shaamon --visits=1 --variety=0.5 --dungeon=796:farm [--verbose=1]
 TOOL=test tools/plan.sh      planner checks (every race start, visit limits, determinism, dungeons, where-to-next picks)
 TOOL=smoke tools/plan.sh     loads the addon against strict fake frames and drives the window, settings, pop-up and minimap button
+PREVIEW=out.html TOOL=smoke tools/plan.sh    also draws the window's layout as a web page, with stand-in art
 TOOL=classq tools/plan.sh    lists a character's class quests and where they send you
 NAME=Elsa RACE=1 CLASS=MAGE FACTION=Alliance WATCH=40 TOOL=debug tools/plan.sh   zone scores at each choice
 ```
@@ -100,7 +111,7 @@ The smoke test's fake frames (`tools/fakeui.lua`) have only the methods each wid
 
 ## Known gaps and assumptions
 
-- **Untested in game.** Panel layout and the event-driven refresh are unverified.
+- **The December 27 window redesign is untested in game.** Its layout was only checked with the offline preview.
 - **Zephras Isle** is open to every race (the Warcraft Wiki says all players can fly there from Dalaran or Mulgore), but finishing its campaign needs the Skyborne Heroic Pack, and the game's API can't tell an addon whether you own it. So it's an account-wide setting: the checkbox on the settings page or `/sights skyborne on|off`. It turns on by itself when a Skyborne character logs in. Without it, other races leave Zephras out.
 - **Published dungeon ranges** may lag Forever patches; Shaper's Terrace's wiki page gives both 55–60 and 58–60 (55–60 used).
 - **Forever-only zones:** Riverglades and Shen'dralas take their neighbours from their Warcraft Wiki pages (cited in `Planner/Geography.lua`). Shen'dralas lists only Desolace, though the wiki also places it between Feralas and Mulgore. Darkspear Islands is a battleground in Forever and is excluded.

@@ -10,6 +10,14 @@
 
 local FakeUI = {}
 
+-- Atlases the addon draws, each checked against AtlasInfo.lua in Ketho's Forever dump.
+FakeUI.atlases = {}
+for _, atlas in ipairs({ "checkbox-minimal", "checkmark-minimal", "QuestNormal", "QuestTurnin", "Dungeon",
+    "FlightMaster", "Waypoint-MapPin-Tracked", "common-icon-checkmark", "common-icon-redx",
+    "common-button-list-plus", "common-button-list-minus" }) do
+    FakeUI.atlases[atlas] = true
+end
+
 local state = setmetatable({}, { __mode = "k" })   -- frame -> its fake internal state
 
 local function inherit(base, extra)
@@ -23,8 +31,13 @@ local newFrame   -- forward declaration
 
 -- SimpleScriptRegionAPI and SimpleScriptRegionResizingAPI: shared by frames and font strings.
 local Region = {
-    SetPoint = function() end,
-    ClearAllPoints = function() end,
+    SetPoint = function(self, ...)
+        local points = state[self].points
+        points[#points + 1] = { ... }
+    end,
+    ClearAllPoints = function(self) state[self].points = {} end,
+    GetPoint = function() return "CENTER", nil, "CENTER", 12, 34 end,
+    SetShown = function(self, shown) if shown then self:Show() else self:Hide() end end,
     SetSize = function(self, w, h) state[self].width, state[self].height = w, h end,
     SetWidth = function(self, w) state[self].width = w end,
     SetHeight = function(self, h) state[self].height = h end,
@@ -44,7 +57,7 @@ local Region = {
     IsShown = function(self) return state[self].shown end,
     SetScript = function(self, name, fn) state[self].scripts[name] = fn end,
     EnableMouse = function() end,
-    SetAllPoints = function() end,
+    SetAllPoints = function(self, target) state[self].points = { { "ALL", target } } end,
     SetAlpha = function() end,
     GetWidth = function(self) return state[self].width or 100 end,
     GetCenter = function() return 500, 400 end,
@@ -55,6 +68,11 @@ local Texture = inherit(Region, {
     SetTexture = function(self, path) state[self].texture = path end,
     SetColorTexture = function(self, r, g, b, a) state[self].color = { r, g, b, a } end,
     SetTexCoord = function() end,
+    SetAtlas = function(self, atlas)
+        assert(FakeUI.atlases[atlas], "no atlas " .. tostring(atlas) .. "; check it and add it")
+        state[self].atlas = atlas
+    end,
+    SetGradient = function(self, _, low, high) state[self].gradient = { low, high } end,
 })
 
 -- SimpleFontStringAPI.
@@ -62,18 +80,41 @@ local FontString = inherit(Region, {
     SetText = function(self, text) state[self].text = text end,
     SetJustifyH = function() end,
     SetJustifyV = function() end,
+    GetText = function(self) return state[self].text end,
+    SetTextColor = function(self, r, g, b) state[self].color = { r, g, b } end,
+    SetFontObject = function(self, font)
+        assert(font, "SetFontObject needs a font")
+        state[self].font = font
+    end,
+    SetShadowColor = function() end,
+    SetShadowOffset = function() end,
+    SetSpacing = function() end,
+    SetWordWrap = function() end,
+    -- Rough: 6 pixels a letter, wrapped at the set width.
     GetStringHeight = function(self)
-        local _, lines = (state[self].text or ""):gsub("\n", "")
-        return (lines + 1) * 12
+        local lines = 0
+        for line in ((state[self].text or "") .. "\n"):gmatch("(.-)\n") do
+            lines = lines + math.max(1, math.ceil(#line * 6 / (state[self].width or 10000)))
+        end
+        return lines * 13
     end,
 })
 
 -- SimpleFrameAPI.
 local Frame = inherit(Region, {
-    CreateFontString = function(self) return newFrame("FontString") end,
-    CreateTexture = function(self) return newFrame("Texture") end,
-    SetFrameStrata = function() end,
+    CreateFontString = function(self, _, _, font) return newFrame("FontString", nil, self, font) end,
+    CreateTexture = function(self, _, layer, _, sublevel)
+        local texture = newFrame("Texture", nil, self)
+        state[texture].layer = layer
+        return texture
+    end,
+    SetFrameStrata = function(self, strata) state[self].strata = strata end,
     SetFrameLevel = function() end,
+    GetFrameLevel = function() return 1 end,
+    SetToplevel = function(self, on) state[self].toplevel = on end,
+    Raise = function(self) state[self].raised = true end,
+    SetClipsChildren = function(self, clips) state[self].clips = clips end,
+    SetDontSavePosition = function() end,
     GetEffectiveScale = function() return 1 end,
     RegisterEvent = function(self, event) state[self].events[event] = true end,
     UnregisterEvent = function(self, event) state[self].events[event] = nil end,
@@ -92,44 +133,20 @@ local Button = inherit(Frame, {
     SetHighlightTexture = function() end,
 })
 
--- SimpleCheckboxAPI (a CheckButton is a Button). A click toggles the check before OnClick runs.
-local CheckButton = inherit(Button, {
-    SetChecked = function(self, checked) state[self].checked = checked and true or false end,
-    GetChecked = function(self) return state[self].checked or false end,
-})
-
 -- SimpleScrollFrameAPI.
 local ScrollFrame = inherit(Frame, {
     SetScrollChild = function(self, child) state[self].scrollChild = child end,
     GetScrollChild = function(self) return state[self].scrollChild end,
 })
 
--- Blizzard_Menu/DropdownButton.lua, DropdownButtonMixin. GenerateMenu re-runs the generator, as
--- the real one does to refresh the shown selection; the radios it made are kept for inspection.
-local function runGenerator(self)
-    local radios = {}
-    local root = {
-        CreateRadio = function(_, text, isSelected, setSelected, data)
-            radios[#radios + 1] = { text = text, isSelected = isSelected, setSelected = setSelected, data = data }
-        end,
-    }
-    state[self].generator(self, root)
-    state[self].radios = radios
-end
-local DropdownButton = inherit(Button, {
-    SetupMenu = function(self, generator)
-        state[self].generator = generator
-        runGenerator(self)
-    end,
-    GenerateMenu = function(self) runGenerator(self) end,
-})
+-- Blizzard_SharedXML/Shared/Scroll/ScrollBar.lua, ScrollBarMixin.
+local EventFrame = inherit(Frame, { SetHideIfUnscrollable = function() end })
 
 local WIDGETS = {
+    EventFrame = EventFrame,
     Frame = Frame,
     Button = Button,
     ScrollFrame = ScrollFrame,
-    DropdownButton = DropdownButton,
-    CheckButton = CheckButton,
     FontString = FontString,
     Texture = Texture,
 }
@@ -160,17 +177,13 @@ local MinimalSlider = {
 
 -- What each template adds. An unknown template fails, so a new one has to be checked and added.
 local TEMPLATES = {
-    BasicFrameTemplateWithInset = { children = { TitleText = "FontString" } },   -- BaseBasicFrameTemplate
-    UIPanelButtonTemplate = {},
-    UICheckButtonTemplate = { children = { Text = "FontString" } },   -- CheckButtonTemplates.xml
-    UIPanelScrollFrameTemplate = {},
-    WowStyle1DropdownTemplate = {},
+    ScrollFrameTemplate = { children = { ScrollBar = "EventFrame" } },   -- ScrollFrame_OnLoad
     MinimalSliderWithSteppersTemplate = { methods = MinimalSlider },
 }
 
 local all = {}
 
-function newFrame(widgetType, template)
+function newFrame(widgetType, template, parent, font)
     local methods = WIDGETS[widgetType]
     if not methods then error("fake UI has no widget type " .. tostring(widgetType), 3) end
     local extra = {}
@@ -182,14 +195,15 @@ function newFrame(widgetType, template)
     if extra.methods then methods = inherit(methods, extra.methods) end
     local frame = setmetatable({}, { __index = methods })
     state[frame] = { widgetType = widgetType, template = template, shown = true, enabled = true,
-        scripts = {}, events = {}, callbacks = {} }
-    for key, childType in pairs(extra.children or {}) do frame[key] = newFrame(childType) end
+        scripts = {}, events = {}, callbacks = {}, points = {}, parent = parent, font = font, children = {} }
+    if parent then table.insert(state[parent].children, frame) end
+    for key, childType in pairs(extra.children or {}) do frame[key] = newFrame(childType, nil, frame) end
     all[#all + 1] = frame
     return frame
 end
 
 function FakeUI.CreateFrame(widgetType, name, parent, template)
-    local frame = newFrame(widgetType, template)
+    local frame = newFrame(widgetType, template, parent)
     if name then _G[name] = frame end
     return frame
 end
@@ -220,7 +234,6 @@ function FakeUI.Click(button)
     local s = state[button]
     assert(s.enabled, "clicked a disabled button")
     assert(s.scripts.OnClick, "button has no OnClick")
-    if s.widgetType == "CheckButton" then s.checked = not s.checked end
     s.scripts.OnClick(button, "LeftButton")
 end
 
@@ -240,6 +253,8 @@ function FakeUI.Install()
         Show = function() FakeUI.tooltip = tooltipLines end,
         Hide = function() end,
     }
+    CreateColor = function(r, g, b, a) return { r, g, b, a } end
+    GameFontNormal, GameFontHighlight = "GameFontNormal", "GameFontHighlight"
     UISpecialFrames = {}
     tinsert = table.insert
     MinimalSliderWithSteppersMixin = {
@@ -247,26 +262,6 @@ function FakeUI.Install()
         Event = { OnValueChanged = "OnValueChanged", OnInteractStart = "OnInteractStart",
             OnInteractEnd = "OnInteractEnd" },
     }
-    local categories = {}
-    Settings = {
-        RegisterCanvasLayoutCategory = function(frame, name)
-            local category = { frame = frame, name = name, id = #categories + 1 }
-            function category:GetID() return self.id end
-            categories[category.id] = category
-            return category, {}
-        end,
-        RegisterAddOnCategory = function(category) category.registered = true end,
-        -- Takes the numeric id, like the real one; shows the page and calls its OnRefresh.
-        OpenToCategory = function(id)
-            assert(type(id) == "number", "OpenToCategory takes the category's numeric id")
-            local category = assert(categories[id], "no category with id " .. id)
-            assert(category.registered, "category opened before RegisterAddOnCategory")
-            state[category.frame].shown = true
-            if category.frame.OnRefresh then category.frame:OnRefresh() end
-            FakeUI.opened = category
-        end,
-    }
-    FakeUI.categories = categories
 end
 
 return FakeUI

@@ -4,7 +4,7 @@
 ## Author: Rebecca Lawrence
 ## Version: 0.1.0
 ## Dependencies: QuestieDB
-## IconTexture: Interface\AddOns\Sightseer\media\icon
+## IconTexture: Interface\AddOns\Sightseer\media\icon.png
 ## AddonCompartmentFunc: Sightseer_OnCompartmentClick
 ## SavedVariables: SightseerDB
 ## SavedVariablesPerCharacter: SightseerCharDB
@@ -19,6 +19,7 @@ Planner\Catalog.lua
 Planner\Tour.lua
 Planner\Next.lua
 Game.lua
+Style.lua
 Panel.lua
 Options.lua
 Toast.lua

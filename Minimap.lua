@@ -1,11 +1,10 @@
 local addonName, ns = ...
 
--- Minimap button: left-click opens the settings window, right-click the tour window. Drag it
+-- Minimap button: left-click asks where to next, right-click opens the settings. Drag it
 -- around the minimap's edge. Shown or hidden for the whole account.
 local MinimapButton = {}
 ns.Minimap = MinimapButton
 
-local ICON = "Interface\\AddOns\\Sightseer\\media\\icon"
 local button
 
 local function db()
@@ -51,7 +50,7 @@ local function build()
     background:SetSize(20, 20)
     background:SetPoint("TOPLEFT", 7, -5)
     local icon = button:CreateTexture(nil, "ARTWORK")
-    icon:SetTexture(ICON)
+    icon:SetTexture(ns.Style.ICON)
     icon:SetSize(20, 20)
     icon:SetPoint("TOPLEFT", 6, -5)
     local border = button:CreateTexture(nil, "OVERLAY")

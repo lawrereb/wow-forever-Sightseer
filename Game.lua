@@ -60,15 +60,27 @@ function Game.ZoneName(areaId)
     return (areaId and C_Map.GetAreaInfo(areaId)) or ("zone " .. tostring(areaId))
 end
 
-local uiMapToArea
+local uiMapToArea, areaToUiMap
+local function loadMaps()
+    if uiMapToArea then return end
+    local source = ns.LibQuestieDB.Support.Get("ZoneDB").private.uiMapIdToAreaId
+    uiMapToArea, areaToUiMap = loadstring(source)(), {}
+    for map, area in pairs(uiMapToArea) do
+        if not areaToUiMap[area] or map < areaToUiMap[area] then areaToUiMap[area] = map end
+    end
+end
+
+-- The world map ID of a zone, for its map art.
+function Game.MapForZone(areaId)
+    loadMaps()
+    return areaToUiMap[areaId]
+end
+
 -- The top-level zone the player stands in, as an AreaTable ID.
 function Game.CurrentZone()
     local map = C_Map.GetBestMapForUnit("player")
     if not map or not catalog then return nil end
-    if not uiMapToArea then
-        local source = ns.LibQuestieDB.Support.Get("ZoneDB").private.uiMapIdToAreaId
-        uiMapToArea = loadstring(source)()
-    end
+    loadMaps()
     local area = uiMapToArea[map]
     return area and catalog.TopZone(area)
 end
@@ -338,7 +350,7 @@ local HELP = {
     "/sights dungeon <name> once - one run, at its level",
     "/sights dungeon <name> farm - keep running it while it's at least green",
     "/sights dungeon <name> off - stop (e.g. you got your drops)",
-    "/sights options - open the settings window",
+    "/sights options - open the settings",
     "/sights skyborne on|off - whether you own the Skyborne Heroic Pack (lets other races visit Zephras Isle)",
     "/sights toast on|off - a pop-up when the zone you're in is done",
     "/sights minimap on|off - show or hide the minimap button",
@@ -422,6 +434,22 @@ frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("QUEST_TURNED_IN")
 frame:RegisterEvent("PLAYER_LEVEL_UP")
 frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+frame:RegisterEvent("ADDON_ACTION_BLOCKED")
+frame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+
+-- Keeps the last few actions the game blocked in Sightseer's name, with the code that ran, in
+-- SightseerDB.blocked. The game's own logs don't record them.
+local function recordBlocked(event, culprit, action)
+    if culprit ~= addonName then return end
+    local db = accountDB()
+    db.blocked = db.blocked or {}
+    table.insert(db.blocked, { event = event, action = action, combat = InCombatLockdown(),
+        time = date("%Y-%m-%d %H:%M:%S"), stack = debugstack(3) })
+    while #db.blocked > 20 do table.remove(db.blocked, 1) end
+end
+
+function frame:ADDON_ACTION_BLOCKED(...) recordBlocked("blocked", ...) end
+function frame:ADDON_ACTION_FORBIDDEN(...) recordBlocked("forbidden", ...) end
 
 function frame:PLAYER_LOGIN()
     -- Start counting what's left here, so finishing the zone can be noticed.
