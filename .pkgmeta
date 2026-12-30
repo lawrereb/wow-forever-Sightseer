@@ -1,0 +1,8 @@
+package-as: Sightseer
+
+required-dependencies:
+  - questiedb
+
+ignore:
+  - docs
+  - tools

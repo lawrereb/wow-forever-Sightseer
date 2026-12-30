@@ -2,7 +2,7 @@
 
 A WoW: Forever addon that answers "where to next?". Click it and it picks a zone that suits your level right now, partly at random, so no two characters walk the same road from Durotar through the Barrens. Bored of a zone? Click again, mid-zone, for something else. Picks lean towards where your class quests are about to send you, so you're already in the area, and dungeons you flag are worked in.
 
-Status: planner works offline against real QuestieDB Forever data; the in-game layer loads and runs against stubbed WoW functions but has **not been run in the game yet**.
+Requires [QuestieDB](https://www.curseforge.com/wow/addons/questiedb) (Questie itself is optional). Made for WoW: Forever.
 
 ## How it picks
 
@@ -122,3 +122,7 @@ The smoke test's fake frames (`tools/fakeui.lua`) have only the methods each wid
 ## Credits
 
 Avatar (`docs/avatar.png`, source `docs/avatar.svg`): [Passport](https://game-icons.net/1x1/delapouite/passport.html) icon by Delapouite, from [game-icons.net](https://game-icons.net), licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Recoloured and set on a gradient.
+
+## License
+
+MIT. See `LICENSE`.

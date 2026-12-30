@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: Sightseer
-## Notes: Leveling tours that differ per character: whole zones, varied routes, dungeons you pick.
+## Notes: Where to next? Picks a zone that suits your level, a little at random, near your class quests.
 ## Author: Rebecca Lawrence
-## Version: 0.1.0
+## Version: @project-version@
 ## Dependencies: QuestieDB
 ## IconTexture: Interface\AddOns\Sightseer\media\icon.png
 ## AddonCompartmentFunc: Sightseer_OnCompartmentClick
