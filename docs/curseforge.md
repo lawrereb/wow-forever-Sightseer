@@ -1,4 +1,4 @@
-# Sightseer
+# Sightseer Forever
 
 **Where to next?** Click it, and Sightseer picks a zone that suits your level right now, a little at random. No two characters walk the same road from Durotar through the Barrens. Bored of a zone? Click again, mid-zone, for something else.
 

@@ -2,6 +2,7 @@
 ## Title: Sightseer
 ## Notes: Where to next? Picks a zone that suits your level, a little at random, near your class quests.
 ## Author: Rebecca Lawrence
+## X-Curse-Project-ID: 1918600
 ## Version: @project-version@
 ## Dependencies: QuestieDB
 ## IconTexture: Interface\AddOns\Sightseer\media\icon.png
