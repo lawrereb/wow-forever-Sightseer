@@ -100,7 +100,7 @@ local function score(catalog, info, state, soon)
     end
     local neighbours = 0
     for _ in pairs(nextDoor) do neighbours = neighbours + 1 end
-    s = s + (inZone and 1.2 or 0) + math.min(neighbours, 2) * 0.6
+    s = s + (inZone and 1.5 or 0) + math.min(neighbours, 2) * 0.8
     s = s + math.min(#info.pickups, 3) * 0.5
     for dungeonId, mode in pairs((state.settings or {}).dungeons or {}) do
         local d = catalog.dungeons[dungeonId]
@@ -135,8 +135,17 @@ function Next.Pick(catalog, state)
         end
     end
 
-    local candidates = {}
+    -- Other races' starting zones are a last resort: picked only when no other zone fits at all
+    -- (not merely because the others were passed over this round).
+    local home = Geography.startZone[catalog.character.raceId]
+    local otherStart = {}
+    for _, zone in pairs(Geography.startZone) do
+        if zone ~= home then otherStart[zone] = true end
+    end
+
+    local candidates, fallback, passedOver = {}, {}, false
     for zone, list in pairs(catalog.byZone) do
+        if rejected[zone] and not otherStart[zone] then passedOver = true end
         if zone ~= state.position and not rejected[zone] then
             -- Cheap filter before simulating: enough open, non-grey zone quests right now.
             local open = 0
@@ -150,11 +159,13 @@ function Next.Pick(catalog, state)
                 local info = Next.Evaluate(catalog, zone, state)
                 if info.viable then
                     info.score = score(catalog, info, state, soon)
-                    candidates[#candidates + 1] = info
+                    local list = otherStart[zone] and fallback or candidates
+                    list[#list + 1] = info
                 end
             end
         end
     end
+    if #candidates == 0 and not passedOver then candidates = fallback end
     table.sort(candidates, function(a, b)
         if a.score ~= b.score then return a.score > b.score end
         return a.zone < b.zone

@@ -60,7 +60,7 @@ XP uses QuestieDB's quest XP with Forever's grey-quest rule (grey quests still p
 
 ## New characters
 
-Up to level 5, the pick is always the character's own starting zone: no trekking to another race's start. Other races' starting zones can come up afterwards while most of their quests are still worth doing.
+Up to level 5, the pick is always the character's own starting zone: no trekking to another race's start. Other races' starting zones (Zephras Isle included) are picked only as a last resort, when no other zone fits your level.
 
 ## The window
 

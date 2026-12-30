@@ -328,6 +328,31 @@ do
     end
     check(pulled > without * 1.15, string.format("open class quests pull picks toward them (%d near vs %d without)", pulled, without))
 
+    -- Other races' starting zones are never picked while another zone fits.
+    local starts = {}
+    for _, z in pairs(Geography.startZone) do starts[z] = true end
+    local startPicks, picks = 0, 0
+    for _, ch in ipairs(characters) do
+        local c = Catalog.Build(L, ch)
+        for _, level in ipairs({ 6, 8, 10, 12, 14 }) do
+            local st = stateFor(c, level, Geography.capital[ch.faction])
+            for seed = 1, 10 do
+                st.seed = seed
+                local r = Next.Pick(c, st)
+                if r.pick then
+                    picks = picks + 1
+                    local z = r.pick.zone
+                    if starts[z] and z ~= Geography.startZone[ch.raceId] then startPicks = startPicks + 1 end
+                    for _, o in ipairs(r.others) do
+                        check(not (starts[o.zone] and o.zone ~= Geography.startZone[ch.raceId]),
+                            "other races' starting zones aren't offered as alternatives")
+                    end
+                end
+            end
+        end
+    end
+    check(picks > 0 and startPicks == 0, string.format("no other race's starting zone picked (%d of %d)", startPicks, picks))
+
     -- New characters do their own starting zone first.
     local fresh = { level = 1, xp = 0, done = {}, position = 14, settings = {}, seed = 3 }
     local r = Next.Pick(orc, fresh)
